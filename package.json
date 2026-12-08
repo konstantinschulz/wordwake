@@ -11,7 +11,8 @@
     "preview": "vite preview",
     "check": "svelte-check --tsconfig ./tsconfig.json",
     "words": "python3 tools/build_words.py",
-    "test": "npm run build && playwright test"
+    "test": "npm run build && vitest run && playwright test",
+    "test:unit": "python3 tools/build_words.py --if-missing && vitest run"
   },
   "devDependencies": {
     "@playwright/test": "^1.65.2",
@@ -21,6 +22,7 @@
     "svelte": "^5.60.2",
     "svelte-check": "^4.7.9",
     "typescript": "^6.0.0",
-    "vite": "^8.4.1"
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2"
   }
 }

@@ -37,7 +37,7 @@
     {#each Object.values(MODES) as mode (mode.id)}
       {@const record = best(saved, mode.id, seconds)}
       <button class="mode card" onclick={() => onPlay(mode.id)}>
-        <span class="glyph" aria-hidden="true">{mode.id === 'letter' ? 'A' : 'Sch'}</span>
+        <span class="glyph" aria-hidden="true">{mode.glyph}</span>
         <span class="text">
           <span class="title">{mode.title}</span>
           <span class="muted">{mode.tagline}</span>
@@ -191,7 +191,7 @@
     border-radius: 999px;
     font-weight: 600;
     color: var(--mist);
-    font-variant-numeric: tabular-nums;
+    font-variant-numeric: lining-nums tabular-nums;
   }
 
   .segments button.active {

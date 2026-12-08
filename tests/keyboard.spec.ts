@@ -1,7 +1,7 @@
 /**
  * While a round is running, the on-screen keyboard must never hide what the
- * player needs: prompt, time left, score, feedback on the last word and the
- * input itself.
+ * player needs: prompt or hint (letter tiles, chain link), time left, score,
+ * feedback on the last word and the input itself. Checked for every game mode.
  *
  * Phones handle the keyboard in two ways, and both are simulated:
  *   - overlay: the keyboard covers the bottom of the page (iOS). Simulated by
@@ -27,7 +27,17 @@ const PHONES: Phone[] = [
   { name: 'Pixel 7', width: 412, height: 915, keyboard: 420 },
 ];
 
-const ESSENTIALS = ['prompt', 'time', 'score', 'feedback'] as const;
+type Mode = 'Anfangsbuchstabe' | 'Wortanfang' | 'Zungenspitze' | 'Wortkette';
+const MODES: Mode[] = ['Anfangsbuchstabe', 'Wortanfang', 'Zungenspitze', 'Wortkette'];
+
+/** What must stay visible; the search modes show their prompt in the status row, the others a hint row. */
+const essentials = (mode: Mode) => [
+  mode === 'Zungenspitze' || mode === 'Wortkette' ? 'hint' : 'prompt',
+  'time',
+  'score',
+  'feedback',
+  'input',
+];
 
 /** Fails unless the element is inside the visible area and not covered by anything. */
 async function expectUnobstructed(page: Page, testId: string, visibleHeight: number) {
@@ -61,37 +71,123 @@ async function expectUnobstructed(page: Page, testId: string, visibleHeight: num
   expect.soft(problem, `${testId} ${problem}`).toBeNull();
 }
 
-async function expectEssentialsVisible(page: Page, visibleHeight: number) {
+async function expectEssentialsVisible(page: Page, mode: Mode, visibleHeight: number) {
   // iOS scrolls the page when the input gets focus; the layout must not move with it.
   await page.evaluate(() => window.scrollTo(0, 400));
-  for (const id of ESSENTIALS) await expectUnobstructed(page, id, visibleHeight);
-  await expectUnobstructed(page, 'input', visibleHeight);
+  for (const id of essentials(mode)) await expectUnobstructed(page, id, visibleHeight);
   await expect(page.getByTestId('feedback')).not.toBeEmpty();
 }
 
-/** Words from the app's own dictionary that fit the current prompt. */
-async function wordsFor(page: Page, count: number): Promise<string[]> {
-  const prompt = (await page.getByTestId('prompt').textContent())!.replace('…', '').trim().toLowerCase();
+/** Dictionary words (everyday ones first) that start with `prefix` and are at least `extra` letters longer. */
+async function wordsStartingWith(page: Page, prefix: string, extra: number, count: number): Promise<string[]> {
   return page.evaluate(
-    async ({ prompt, count }) => {
-      const data: { w: string[]; t: string } = await fetch(`./words/${prompt[0]}.json`).then((r) => r.json());
+    async ({ prefix, extra, count }) => {
+      const first = prefix[0].replace('ä', 'a').replace('ö', 'o').replace('ü', 'u');
+      const data: { w: string[]; t: string } = await fetch(`./words/${first}.json`).then((r) => r.json());
       return data.w
-        .filter((w, i) => data.t[i] === '1' && w.toLowerCase().startsWith(prompt) && w.length >= prompt.length + 2)
+        .map((w, i) => ({ w, t: data.t[i] }))
+        .filter(({ w }) => w.toLowerCase().startsWith(prefix) && w.length >= prefix.length + extra)
+        .sort((a, b) => a.t.localeCompare(b.t))
+        .map(({ w }) => w)
         .slice(0, count);
     },
-    { prompt, count },
+    { prefix: prefix.toLowerCase(), extra, count },
   );
 }
 
+/** Enters a word and waits for the app's answer to it (a new feedback message). */
 async function submit(page: Page, word: string) {
+  const feedback = page.getByTestId('feedback');
+  const before = await feedback.getAttribute('data-feedback-id');
   const input = page.getByRole('textbox', { name: 'Wort eingeben' });
   await input.fill(word);
   await input.press('Enter');
+  await expect(feedback).not.toHaveAttribute('data-feedback-id', before!);
 }
+
+/** Clicks a button even if the (fake) keyboard lies on top of it, as a player would after closing the keyboard. */
+async function press(page: Page, name: string) {
+  await page.getByRole('button', { name }).dispatchEvent('click');
+}
+
+const LONG_WRONG_WORD = 'Xylophonorchesterprobenraumschlüsselbund';
+
+/** Plays a few moves of each mode, checking the essentials after each kind of move. */
+const PLAY: Record<Mode, (page: Page, check: () => Promise<void>) => Promise<void>> = {
+  async Anfangsbuchstabe(page, check) {
+    const prompt = (await page.getByTestId('prompt').textContent())!.replace('…', '').trim();
+    const words = await wordsStartingWith(page, prompt, 2, 30);
+    expect(words.length).toBeGreaterThan(20);
+
+    await submit(page, words[0]); // a correct word
+    await expect(page.getByTestId('feedback')).toContainText(/^\+\d/);
+    await check();
+
+    await submit(page, LONG_WRONG_WORD); // a rejected word with a long feedback text
+    await expect(page.getByTestId('feedback')).toContainText('beginnt nicht mit');
+    await check();
+
+    // A long list of found words must not push anything out of view.
+    for (const word of words.slice(1)) await submit(page, word);
+    await expect(page.getByTestId('words').locator('li')).toHaveCount(words.length);
+    await expect(page.getByTestId('score')).not.toHaveText(/^0/);
+    await check();
+  },
+
+  async Wortanfang(page, check) {
+    await PLAY.Anfangsbuchstabe(page, check);
+  },
+
+  async Zungenspitze(page, check) {
+    await expect(page.getByTestId('hint').locator('.tile').first()).toBeVisible();
+    await submit(page, LONG_WRONG_WORD);
+    await expect(page.getByTestId('feedback')).toContainText('ist es nicht');
+    await check();
+
+    // Give up on a dozen words: the list of missed words grows below.
+    for (let i = 1; i <= 12; i++) {
+      await press(page, 'Weiß nicht');
+      await expect(page.getByTestId('words').locator('li')).toHaveCount(i);
+      await expect(page.getByTestId('hint').locator('.tile').first()).toBeVisible();
+    }
+    await expect(page.getByTestId('feedback')).toContainText('Gesucht war');
+    await check();
+  },
+
+  async Wortkette(page, check) {
+    const link = page.getByTestId('hint').locator('strong');
+    await expect(link).toHaveText(/…$/);
+
+    // Find a word that continues the chain among the dictionary words starting with the link.
+    const start = (await link.textContent())!.replace('…', '');
+    let linked = false;
+    const nouns = (await wordsStartingWith(page, start, 3, 400)).filter((w) => w[0] === w[0].toUpperCase());
+    for (const word of nouns.slice(0, 80)) {
+      await submit(page, word);
+      if ((await page.getByTestId('feedback').textContent())!.startsWith('+')) {
+        linked = true;
+        break;
+      }
+    }
+    expect(linked, `kein Kettenwort für „${start}“ gefunden`).toBe(true);
+    await check();
+
+    await submit(page, LONG_WRONG_WORD);
+    await expect(page.getByTestId('feedback')).toContainText('beginnt nicht mit');
+    await check();
+
+    // New chains, until the list is long.
+    for (let i = 0; i < 12; i++) {
+      await press(page, 'Neuer Anfang');
+      await expect(link).toHaveText(/…$/);
+    }
+    await check();
+  },
+};
 
 for (const phone of PHONES) {
   for (const keyboard of ['overlay', 'resize'] as const) {
-    for (const mode of ['Anfangsbuchstabe', 'Wortanfang'] as const) {
+    for (const mode of MODES) {
       test(`${phone.name}, Tastatur ${keyboard === 'overlay' ? 'überlagert' : 'verkleinert'}, ${mode}`, async ({ page }) => {
         const visibleHeight = phone.height - phone.keyboard;
         await page.setViewportSize({
@@ -122,24 +218,7 @@ for (const phone of PHONES) {
           }, phone.keyboard);
         }
 
-        const words = await wordsFor(page, 30);
-        expect(words.length).toBeGreaterThan(20);
-
-        // A correct word.
-        await submit(page, words[0]);
-        await expect(page.getByTestId('feedback')).toContainText(/^\+\d/);
-        await expectEssentialsVisible(page, visibleHeight);
-
-        // A rejected word with a long feedback text.
-        await submit(page, 'Xylophonorchesterprobenraumschlüsselbund');
-        await expect(page.getByTestId('feedback')).toContainText('beginnt nicht mit');
-        await expectEssentialsVisible(page, visibleHeight);
-
-        // A long list of found words must not push anything out of view.
-        for (const word of words.slice(1)) await submit(page, word);
-        await expect(page.getByTestId('words').locator('li')).toHaveCount(words.length);
-        await expect(page.getByTestId('score')).not.toHaveText(/^0/);
-        await expectEssentialsVisible(page, visibleHeight);
+        await PLAY[mode](page, () => expectEssentialsVisible(page, mode, visibleHeight));
       });
     }
   }

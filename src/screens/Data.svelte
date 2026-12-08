@@ -120,7 +120,12 @@
         {#each recent as r (r.id)}
           <li>
             <span class="when muted">{dateFormat.format(new Date(r.date))}</span>
-            <span class="what">{MODES[r.mode].display(r.prompt)} <span class="muted">· {r.seconds} s</span></span>
+            <span class="what">
+              {MODES[r.mode].title}
+              {#if MODES[r.mode].display(r.prompt)}
+                <span class="muted">· {MODES[r.mode].display(r.prompt)}</span>
+              {/if}
+            </span>
             <span class="pts">{score(r)}</span>
           </li>
         {/each}
@@ -132,7 +137,8 @@
     <h2>Über Wordwake</h2>
     <p>
       Punkte: alltägliche Wörter 1, geläufige 2, seltene 3. Zusammengesetzte Wörter, die das Wörterbuch nicht kennt,
-      zählen 2, selbst bestätigte Wörter 1.
+      zählen 2, selbst bestätigte Wörter 1. Bei der Zungenspitze gibt es mehr Punkte, je weniger Buchstaben zu sehen
+      waren.
     </p>
     <p>
       Wörterbuch: <a href="https://github.com/enz/german-wordlist">german-wordlist</a> (CC0). Worthäufigkeiten:
@@ -190,7 +196,7 @@
 
   .history li {
     display: grid;
-    grid-template-columns: 8.5em 1fr auto;
+    grid-template-columns: 7em 1fr auto;
     gap: 10px;
     padding: 10px 0;
     border-bottom: 1px solid var(--line);
@@ -209,7 +215,7 @@
     font-family: var(--serif);
     font-weight: 700;
     color: var(--sun);
-    font-variant-numeric: tabular-nums;
+    font-variant-numeric: lining-nums tabular-nums;
   }
 
   .about {

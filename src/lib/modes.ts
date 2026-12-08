@@ -1,21 +1,30 @@
 import { fileLetter, normalize, type Lookup, type Tier } from './dictionary';
 
-export type ModeId = 'letter' | 'prefix';
+export type ModeId = 'letter' | 'prefix' | 'tongue' | 'chain';
+export type SearchModeId = 'letter' | 'prefix';
 
-export interface Mode {
+/** What every game mode shows on the start screen, in results and in the history. */
+export interface ModeInfo {
   id: ModeId;
   title: string;
   tagline: string;
+  /** Short text on the mode's tile on the start screen. */
+  glyph: string;
+  /** How a round's prompt is shown (may be empty). */
+  display(prompt: string): string;
+}
+
+/** The two "find as many words as you can" modes. */
+export interface SearchMode extends ModeInfo {
+  id: SearchModeId;
   /** A new random prompt, different from `previous` if possible. */
   newPrompt(previous?: string): string;
-  /** How the prompt is shown on screen. */
-  display(prompt: string): string;
   /** Whether a typed word fits the prompt. */
   fits(input: string, prompt: string): boolean;
 }
 
 // Letters with enough familiar words for a good round. C, J, Q, X, Y are left out.
-const LETTER_POOL = 'abdefghiklmnoprstuvwz';
+export const LETTER_POOL = 'abdefghiklmnoprstuvwz';
 
 // Word beginnings with plenty of familiar words each.
 const PREFIX_POOL = [
@@ -29,11 +38,12 @@ function pick(pool: readonly string[], previous?: string): string {
   return options[Math.floor(Math.random() * options.length)];
 }
 
-export const MODES: Record<ModeId, Mode> = {
+export const SEARCH_MODES: Record<SearchModeId, SearchMode> = {
   letter: {
     id: 'letter',
     title: 'Anfangsbuchstabe',
     tagline: 'So viele Wörter mit einem Buchstaben wie möglich',
+    glyph: 'A',
     newPrompt: (previous) => pick([...LETTER_POOL], previous),
     display: (prompt) => prompt.toUpperCase(),
     fits: (input, prompt) => fileLetter(normalize(input)) === prompt,
@@ -42,6 +52,7 @@ export const MODES: Record<ModeId, Mode> = {
     id: 'prefix',
     title: 'Wortanfang',
     tagline: 'Wörter, die mit einer Silbe beginnen',
+    glyph: 'Sch',
     newPrompt: (previous) => pick(PREFIX_POOL, previous),
     display: (prompt) => prompt[0].toUpperCase() + prompt.slice(1) + '…',
     fits: (input, prompt) => {
@@ -50,6 +61,26 @@ export const MODES: Record<ModeId, Mode> = {
     },
   },
 };
+
+export const MODES: Record<ModeId, ModeInfo> = {
+  ...SEARCH_MODES,
+  tongue: {
+    id: 'tongue',
+    title: 'Zungenspitze',
+    tagline: 'Ein Wort taucht Buchstabe für Buchstabe auf. Wer es früh errät, bekommt mehr Punkte',
+    glyph: 'Z_n',
+    display: () => '',
+  },
+  chain: {
+    id: 'chain',
+    title: 'Wortkette',
+    tagline: 'Haustür → Türklinke → Klinkenputzer: Jedes Substantiv beginnt mit dem Ende des letzten',
+    glyph: '→',
+    display: (prompt) => (prompt ? `ab ${prompt}` : ''),
+  },
+};
+
+export const isSearchMode = (id: ModeId): id is SearchModeId => id === 'letter' || id === 'prefix';
 
 /** Where a counted word came from: the dictionary, compound splitting or the player's own say-so. */
 export type Source = 'word' | 'compound' | 'manual';

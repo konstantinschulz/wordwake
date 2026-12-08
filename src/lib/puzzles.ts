@@ -1,0 +1,400 @@
+// Game logic for "Zungenspitze" (guess a word as its letters appear) and
+// "Wortkette" (chain compounds: Haustür -> Türklinke -> Klinkenputzer).
+
+import {
+  fileLetter,
+  find,
+  isAttested,
+  linkingCount,
+  isBaseForm,
+  LINKS,
+  loadLetter,
+  normalize,
+  splitCompound,
+  startsCompounds,
+  type Entry,
+  type Tier,
+} from './dictionary';
+import { COMPOUND_POINTS, LETTER_POOL, MANUAL_POINTS, TIER_POINTS, type Source } from './modes';
+
+function randomItem<T>(items: readonly T[]): T {
+  return items[Math.floor(Math.random() * items.length)];
+}
+
+function shuffle<T>(items: T[]): T[] {
+  for (let i = items.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [items[i], items[j]] = [items[j], items[i]];
+  }
+  return items;
+}
+
+const isNoun = (word: string) => word[0] !== word[0].toLowerCase();
+
+// ---------------------------------------------------------------- Zungenspitze
+
+/** Milliseconds between two revealed letters. */
+export const REVEAL_MS = 2000;
+
+const tongueCache = new Map<string, Promise<Entry[]>>();
+
+/**
+ * Past participles ("beklebt", "eingedeckt") and nominalised verbs
+ * ("Ausliefern") pass the base-form test but make poor puzzles.
+ */
+function isVerbForm(word: string, has: (w: string) => boolean): boolean {
+  const lower = word.toLowerCase();
+  if (isNoun(word)) return /(en|ern|eln)$/.test(lower) && has(lower + 'd');
+  if (!lower.endsWith('t')) return false;
+  const stems = [lower.slice(0, -1), lower.replace(/et$/, '')];
+  const ge = lower.indexOf('ge');
+  if (ge >= 0) stems.push(...stems.map((st) => st.slice(0, ge) + st.slice(ge + 2)));
+  return stems.some((st) => has(st + 'en') || has(st + 'n'));
+}
+
+/** Familiar but not everyday base forms (tier 2-3) of one letter, 5-12 letters long. */
+function tongueCandidates(letter: string): Promise<Entry[]> {
+  let p = tongueCache.get(letter);
+  if (!p) {
+    p = loadLetter(letter).then(({ entries, byLower }) => {
+      const has = (w: string) => byLower.has(w);
+      return entries.filter(
+        (e) =>
+          (e.tier === 2 || e.tier === 3) &&
+          !e.hidden &&
+          e.word.length >= 5 &&
+          e.word.length <= 12 &&
+          isBaseForm(e.word, byLower) &&
+          !isVerbForm(e.word, has),
+      );
+    });
+    tongueCache.set(letter, p);
+  }
+  return p;
+}
+
+export interface TonguePuzzle {
+  answer: Entry;
+  /** Positions in the order they are revealed; the first one is shown from the start. */
+  order: number[];
+}
+
+export async function newTonguePuzzle(exclude: Set<string>): Promise<TonguePuzzle> {
+  for (let attempt = 0; ; attempt++) {
+    const list = await tongueCandidates(randomItem([...LETTER_POOL]));
+    const answer = randomItem(list);
+    if (exclude.has(answer.word.toLowerCase()) && attempt < 20) continue;
+    const rest = shuffle([...Array(answer.word.length).keys()].slice(1));
+    return { answer, order: [0, ...rest] };
+  }
+}
+
+/** Points for a correct guess while `hidden` letters are still hidden. */
+export const tonguePoints = (hidden: number) => 1 + Math.floor(hidden / 2);
+
+/**
+ * Whether a guess solves the puzzle: the answer itself, or another dictionary
+ * word of the same length that matches every letter shown so far.
+ */
+export async function checkTongueGuess(
+  input: string,
+  puzzle: TonguePuzzle,
+  revealed: number,
+): Promise<Entry | null> {
+  const guess = normalize(input);
+  const answer = puzzle.answer.word.toLowerCase();
+  if (guess === answer) return puzzle.answer;
+  if (guess.length !== answer.length) return null;
+  const shown = puzzle.order.slice(0, revealed);
+  if (shown.some((i) => guess[i] !== answer[i])) return null;
+  return (await find(guess)) ?? null;
+}
+
+// ------------------------------------------------------------------- Wortkette
+
+const chainCache = new Map<string, Promise<string[]>>();
+
+/** Number of words in `entries` (sorted by lower case) that continue `prefix`, up to `limit`. */
+function countContinuations(entries: Entry[], prefix: string, limit: number): number {
+  let lo = 0;
+  let hi = entries.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (entries[mid].word.toLowerCase() < prefix) lo = mid + 1;
+    else hi = mid;
+  }
+  let count = 0;
+  for (let i = lo; i < entries.length && count < limit; i++) {
+    const l = entries[i].word.toLowerCase();
+    if (!l.startsWith(prefix)) break;
+    if (l.length >= prefix.length + 3) count++;
+  }
+  return count;
+}
+
+/**
+ * Good chain starts of one letter: everyday simple nouns (not compounds
+ * themselves) that many dictionary words begin with, e.g. "Hand", "Wasser".
+ */
+function chainCandidates(letter: string): Promise<string[]> {
+  let p = chainCache.get(letter);
+  if (!p) {
+    p = loadLetter(letter).then(async ({ entries, byLower }) => {
+      const out: string[] = [];
+      for (const e of entries) {
+        const lower = e.word.toLowerCase();
+        if (e.tier !== 1 || e.hidden || !isNoun(e.word) || lower.length < 4 || lower.length > 8) continue;
+        if (!isBaseForm(e.word, byLower) || countContinuations(entries, lower, 25) < 25) continue;
+        if (await splitCompound(lower)) continue;
+        out.push(e.word);
+      }
+      return out;
+    });
+    chainCache.set(letter, p);
+  }
+  return p;
+}
+
+export async function newChainStart(exclude: Set<string>): Promise<string> {
+  for (let attempt = 0; attempt < 40; attempt++) {
+    const list = (await chainCandidates(randomItem([...LETTER_POOL]))).filter((w) => !exclude.has(w.toLowerCase()));
+    if (list.length === 0) continue;
+    const word = randomItem(list);
+    if (await continuesWell(word)) return word;
+  }
+  return 'Haus';
+}
+
+const continuesCache = new Map<string, Promise<boolean>>();
+
+/**
+ * Whether at least `needed` familiar nouns really continue a chain from `word`.
+ * Many words starting with a noun are derivations, not compounds
+ * (Nationalmannschaft = national + Mannschaft), so "Nation" is a poor start.
+ */
+export function continuesWell(word: string, needed = 5): Promise<boolean> {
+  const key = `${word.toLowerCase()}:${needed}`;
+  let p = continuesCache.get(key);
+  if (!p) {
+    p = (async () => {
+      const lower = word.toLowerCase();
+      const heads = linkForms(word).map((f) => f.head);
+      const { entries } = await loadLetter(fileLetter(lower));
+      const candidates = entries.filter((e) => {
+        const l = e.word.toLowerCase();
+        return e.tier <= 3 && isNoun(e.word) && l.length >= lower.length + 3 && heads.some((h) => l.startsWith(h));
+      });
+      let found = 0;
+      for (const c of candidates.slice(0, 80)) {
+        if ((await checkChainStep(c.word, word)).ok && ++found >= needed) return true;
+      }
+      return false;
+    })();
+    continuesCache.set(key, p);
+  }
+  return p;
+}
+
+/**
+ * Why a word does not continue the chain:
+ *   start     it does not begin with the link (Plan -> Baum)
+ *   noun      it is not a noun (Plan -> planvoll)
+ *   unknown   neither in the dictionary, nor an attested compound, nor one of
+ *             the player's own words (Plan -> Planstatt); can be confirmed later
+ *   compound  a known noun, but not a compound with the link (Tür -> Türkei)
+ */
+export type ChainRejection = 'start' | 'noun' | 'unknown' | 'compound';
+
+export type ChainStep =
+  | { ok: true; word: string; next: string; points: number; source: Source; tier?: Tier }
+  | { ok: false; reason: ChainRejection };
+
+/** Umlaut on the last vowel, as in plural forms: Buch -> Büch(er), Hand -> Händ(e), Haus -> Häus(er). */
+function umlaut(lower: string): string | null {
+  const m = /(au|a|o|u)([^aeiouäöü]*)$/.exec(lower);
+  if (!m) return null;
+  const vowel = m[1] === 'au' ? 'äu' : { a: 'ä', o: 'ö', u: 'ü' }[m[1] as 'a' | 'o' | 'u'];
+  return lower.slice(0, m.index) + vowel + m[2];
+}
+
+/**
+ * The forms in which `link` can appear at the start of a compound, each with
+ * the linking elements that may follow it:
+ *   Sprache|n|vielfalt   the word itself, with any linking element
+ *   Sprach|test          without its final -e (Schul|bus, Hilf|s|mittel)
+ *   Büch|er|regal        plural umlaut, only with -e or -er (Händ|e|druck)
+ */
+function linkForms(link: string): { head: string; elements: string[] }[] {
+  const lower = link.toLowerCase();
+  const forms = [{ head: lower, elements: LINKS }];
+  if (lower.endsWith('e') && lower.length >= 4) forms.push({ head: lower.slice(0, -1), elements: LINKS });
+  const plural = umlaut(lower);
+  if (plural && plural !== lower) forms.push({ head: plural, elements: ['e', 'er'] });
+  return forms;
+}
+
+/**
+ * Checks the next word of a chain. It must start with `link` (the last part of
+ * the previous word, see linkForms for its variants) and continue with a known
+ * word: Tür|klinke, Klinke|n|putzer, Sprach|test. The next link is the last
+ * part of that continuation.
+ */
+export async function checkChainStep(
+  input: string,
+  link: string,
+  /** Words the player confirmed earlier (normalized form -> spelling). */
+  ownWords: Record<string, string> = {},
+): Promise<ChainStep> {
+  const lower = normalize(input);
+  if (!/^[a-zäöüß]+$/.test(lower)) return { ok: false, reason: 'unknown' };
+  const forms = linkForms(link).filter((f) => lower.startsWith(f.head));
+  if (forms.length === 0) return { ok: false, reason: 'start' };
+
+  // Chains join nouns. A known word in lower case is an adjective or verb,
+  // usually a derivation rather than a compound: planvoll, kindisch.
+  const whole = await find(lower);
+  if (whole && !isNoun(whole.word)) return { ok: false, reason: 'noun' };
+  const own = ownWords[lower];
+  if (!whole && !own && !(await isAttested(lower))) return { ok: false, reason: 'unknown' };
+
+  // A word can often be read in several ways: Kind|erstube or Kind|er|stube,
+  // Zeit|stempel or Zeit|s|tempel. Keep the reading whose linking element is
+  // the usual one for this first part in the word list (Kinder-, Zeit-,
+  // Arbeits-); between equally usual ones, the more familiar next link.
+  // Inflected words are read in their base form, so the ending is not taken
+  // for a part of the word: Automaten -> Automat (not Auto|maten),
+  // Kindern -> Kinder (not Kind|ern).
+  const base = whole ? (await baseNoun(whole, false)).word.toLowerCase() : lower;
+  if (await isDerivation(lower)) return { ok: false, reason: 'compound' };
+  const parsed = forms.some((f) => base.startsWith(f.head)) ? base : lower;
+  let best: { next: Entry; usual: number } | undefined;
+  for (const { head, elements } of forms) {
+    if (!parsed.startsWith(head)) continue;
+    const rest = parsed.slice(head.length);
+    for (const element of elements) {
+      if (!rest.startsWith(element)) continue;
+      const tail = rest.slice(element.length);
+      if (tail.length < 3) continue;
+      const next = await nextLink(tail);
+      if (!next) continue;
+      const usual = await linkingCount(head, element);
+      if (!best || usual > best.usual || (usual === best.usual && next.tier < best.next.tier)) {
+        best = { next, usual };
+      }
+    }
+  }
+  if (!best) return { ok: false, reason: 'compound' };
+
+  const next = best.next.word;
+  if (whole) {
+    return { ok: true, word: whole.word, next, points: TIER_POINTS[whole.tier], source: 'word', tier: whole.tier };
+  }
+  const word = lower[0].toUpperCase() + lower.slice(1);
+  return own
+    ? { ok: true, word, next, points: MANUAL_POINTS, source: 'manual' }
+    : { ok: true, word, next, points: COMPOUND_POINTS, source: 'compound' };
+}
+
+// Suffixes that turn an adjective into a noun: arbeitslos|igkeit,
+// arbeitslos|e(n) (der Arbeitslose).
+const NOUN_SUFFIXES = ['igkeit', 'keit', 'heit', 'schaft', 'ung', 'en', 'e'];
+
+/**
+ * Whether a word is an adjective with a noun suffix rather than a compound:
+ * Arbeitslosigkeit is arbeitslos + igkeit, not Arbeit + Losigkeit; der
+ * Arbeitslose is arbeitslos + e, not Arbeit + Lose.
+ */
+async function isDerivation(lower: string): Promise<boolean> {
+  for (const suffix of NOUN_SUFFIXES) {
+    if (!lower.endsWith(suffix)) continue;
+    const stemLower = lower.slice(0, -suffix.length);
+    const stem = await find(stemLower);
+    if (!stem || isNoun(stem.word)) continue;
+    // -e after a verb stem is no adjective: handhab|e (handhabt) is Hand|habe.
+    if (suffix.startsWith('e') && (await find(stemLower + 't'))) continue;
+    return true;
+  }
+  return false;
+}
+
+/** Endings that are suffixes, not words, even where the dictionary has a homonym ("Lein" = flax). */
+const SUFFIX_TAILS = new Set(['lein', 'chen']);
+
+/**
+ * The link to continue with after `tail`, the part of a word that follows the
+ * previous link: always a noun from the dictionary, in its base form.
+ * Compounds join nouns, and anything else leads to links like "erhaus"
+ * (from the verb "erhausen").
+ *
+ * A common word stays whole: Sockenschublade -> Schublade (not Lade),
+ * Sprachenvielfalt -> Vielfalt (not falt), Hausaufgabe -> Aufgabe.
+ * A rarer compound tail continues with its last part (Katzenfutter -> Futter,
+ * Klinkenputzer -> Putzer) if that is a noun and, for a known word, the front
+ * parts are nouns too and the last part is not rarer than the whole
+ * (Kinderabteilung -> Abteilung, not Abt + Eilung).
+ */
+async function nextLink(tail: string): Promise<Entry | undefined> {
+  if (SUFFIX_TAILS.has(tail)) return undefined;
+  const [entry, parts] = await Promise.all([find(tail), splitCompound(tail)]);
+  // Short tails are mostly endings that happen to be words: Auto|ren,
+  // Tür|ken, Liebe|lei, Kind|ern. Only very common ones count: Arbeits|amt.
+  if (tail.length < 4 && !(entry && entry.tier === 1)) return undefined;
+  if (entry && entry.tier <= 2) return isNoun(entry.word) ? baseNoun(entry) : undefined;
+  const last = parts?.[parts.length - 1];
+  const lastEntry = last && last.length >= 4 && isNoun(last) ? await find(last.toLowerCase()) : undefined;
+  const trustSplit =
+    !!lastEntry &&
+    !SUFFIX_TAILS.has(last!.toLowerCase()) &&
+    (!entry || (parts!.slice(0, -1).every((part) => isNoun(part)) && lastEntry.tier <= entry.tier));
+  const next = trustSplit ? lastEntry : entry;
+  return next && isNoun(next.word) ? baseNoun(next) : undefined;
+}
+
+// Inflection endings of nouns, longest first: Halter|innen, Gelenk|s, Stab|en,
+// Halter|n. Not -er: it makes new nouns (Putz -> Putzer, Halt -> Halter).
+const NOUN_INFLECTIONS = ['innen', 'in', 'ens', 'es', 'en', 'n', 's', 'e'];
+
+/**
+ * The base form of an inflected noun: Gelenks -> Gelenk, Haltern -> Halter,
+ * Wissenschaften -> Wissenschaft, Regeln -> Regel. Only if the base form is
+ * at least as common, and for a final -s strictly more common, so "Haus"
+ * stays "Haus" (not "Hau") and "Kurs" stays "Kurs" (not "Kur"). A word that
+ * starts compounds itself is a noun of its own: Mann (not Man), Reise (not
+ * Reis), Laden (not Lade), Graben (not Grab).
+ */
+async function baseNoun(entry: Entry, keepCompoundHeads = true): Promise<Entry> {
+  const lower = entry.word.toLowerCase();
+  if (keepCompoundHeads && (await startsCompounds(lower))) return entry;
+  const { byLower } = await loadLetter(fileLetter(lower));
+  for (const ending of NOUN_INFLECTIONS) {
+    if (!lower.endsWith(ending) || lower.length - ending.length < 3) continue;
+    const base = byLower.get(lower.slice(0, -ending.length));
+    const commonEnough = ending === 's' ? base && base.tier < entry.tier : base && base.tier <= entry.tier;
+    if (base && commonEnough && isNoun(base.word)) return base;
+  }
+  return (await umlautBase(lower, entry, byLower)) ?? entry;
+}
+
+// Plural endings that come with an umlaut: Räte, Bücher, Häusern, Mütter.
+const UMLAUT_PLURALS = ['ern', 'er', 'en', 'e', 'n', ''];
+
+/** The singular of an umlaut plural: Räte -> Rat, Bücher -> Buch, Mütter -> Mutter. */
+async function umlautBase(lower: string, entry: Entry, byLower: Map<string, Entry>): Promise<Entry | undefined> {
+  for (const ending of UMLAUT_PLURALS) {
+    if (!lower.endsWith(ending)) continue;
+    const stem = lower.slice(0, lower.length - ending.length);
+    // Without an ending of its own, only -er/-el/-en nouns: Mütter, Mäntel, Gärten (not Bär -> Bar).
+    if ((ending === '' || ending === 'n') && !/e[rln]$/.test(stem)) continue;
+    const m = /(äu|ä|ö|ü)([^aeiouäöü]*)$/.exec(stem);
+    if (!m) continue;
+    const back = m[1] === 'äu' ? 'au' : { ä: 'a', ö: 'o', ü: 'u' }[m[1] as 'ä' | 'ö' | 'ü'];
+    const base = byLower.get(stem.slice(0, m.index) + back + m[2]);
+    const baseLower = base?.word.toLowerCase();
+    if (!base || !baseLower || base.tier > entry.tier || !isNoun(base.word) || umlaut(baseLower) !== stem) continue;
+    // A plural has no genitive -s, its singular does: Rat -> Rates, Räte.
+    // Eigentümer (des Eigentümers) and Stätte (no "Stattes") are words of their own.
+    const genitive = byLower.has(baseLower + 's') || byLower.has(baseLower + 'es');
+    if (genitive && !byLower.has(lower + 's')) return base;
+  }
+  return undefined;
+}

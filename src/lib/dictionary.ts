@@ -7,6 +7,8 @@ export type Tier = 1 | 2 | 3 | 4;
 export interface Entry {
   word: string; // canonical spelling, e.g. "Schmetterling"
   tier: Tier;
+  /** On tools/blocklist.txt: counts when typed, but the app never shows it on its own. */
+  hidden?: true;
 }
 
 export type Lookup =
@@ -17,6 +19,10 @@ export type Lookup =
 interface LetterData {
   byLower: Map<string, Entry>;
   entries: Entry[];
+  /** Compounds missing from the word list but attested in the subtitle corpus (lower case). */
+  attested: Set<string>;
+  /** First part of compounds -> "linking element:count,…" (see tools/build_words.py). */
+  linking: Record<string, string>;
 }
 
 export const LETTERS = 'abcdefghijklmnopqrstuvwxyz';
@@ -41,9 +47,9 @@ export function loadLetter(letter: string): Promise<LetterData> {
     p = fetch(`./words/${letter}.json`)
       .then((r) => {
         if (!r.ok) throw new Error(`words/${letter}.json: HTTP ${r.status}`);
-        return r.json() as Promise<{ w: string[]; t: string }>;
+        return r.json() as Promise<{ w: string[]; t: string; h?: number[]; a?: string[]; f?: Record<string, string> }>;
       })
-      .then(({ w, t }) => {
+      .then(({ w, t, h = [], a = [], f = {} }) => {
         const byLower = new Map<string, Entry>();
         const entries: Entry[] = new Array(w.length);
         for (let i = 0; i < w.length; i++) {
@@ -51,7 +57,8 @@ export function loadLetter(letter: string): Promise<LetterData> {
           entries[i] = entry;
           byLower.set(w[i].toLowerCase(), entry);
         }
-        return { byLower, entries };
+        for (const i of h) entries[i].hidden = true;
+        return { byLower, entries, attested: new Set(a), linking: f };
       });
     p.catch(() => loaded.delete(letter)); // allow a retry after a network error
     loaded.set(letter, p);
@@ -59,7 +66,8 @@ export function loadLetter(letter: string): Promise<LetterData> {
   return p;
 }
 
-async function find(lower: string): Promise<Entry | undefined> {
+/** Dictionary entry for a lower-case word, if any. */
+export async function find(lower: string): Promise<Entry | undefined> {
   const letter = fileLetter(lower);
   if (!LETTERS.includes(letter)) return undefined;
   return (await loadLetter(letter)).byLower.get(lower);
@@ -67,14 +75,14 @@ async function find(lower: string): Promise<Entry | undefined> {
 
 // Linking elements between the parts of a German compound (Fugenelemente):
 // Liebe-s-brief, Sonne-n-schein, Hund-e-hütte, Kind-er-garten.
-const LINKS = ['', 's', 'n', 'en', 'es', 'e', 'er'];
+export const LINKS = ['', 's', 'n', 'en', 'es', 'e', 'er'];
 const MIN_PART = 3;
 
 /**
  * Splits a compound into known words, e.g. "ohrensessel" -> Ohren + Sessel.
  * The last part may itself be a compound (depth limited).
  */
-async function splitCompound(lower: string, depth = 0): Promise<string[] | null> {
+export async function splitCompound(lower: string, depth = 0): Promise<string[] | null> {
   if (depth > 2 || lower.length < MIN_PART * 2) return null;
   // Prefer long first parts: "Schornsteinfeger" is Schornstein + Feger.
   for (let i = lower.length - MIN_PART; i >= MIN_PART; i--) {
@@ -95,11 +103,50 @@ async function splitCompound(lower: string, depth = 0): Promise<string[] | null>
 }
 
 /** Checks a typed word against the dictionary, then as a compound. */
+/**
+ * Whether a compound missing from the word list is attested: it occurs in the
+ * subtitle corpus (Putzerfisch, Sockenschublade). Splitting alone would also
+ * accept made-up words like "Planstatt" (Plan + Statt).
+ */
+export async function isAttested(lower: string): Promise<boolean> {
+  const letter = fileLetter(lower);
+  if (!LETTERS.includes(letter)) return false;
+  return (await loadLetter(letter)).attested.has(lower);
+}
+
+/**
+ * Whether the word list has compounds that start with `head` as it is spelled
+ * (Mann|schaft, Laden|tisch, Decke|n|lampe). Inflected forms like "Regeln" or
+ * "Kindern" have none.
+ */
+export async function startsCompounds(head: string): Promise<boolean> {
+  const letter = fileLetter(head);
+  if (!LETTERS.includes(letter)) return false;
+  return head in (await loadLetter(letter)).linking;
+}
+
+/**
+ * How many compounds in the word list start with `head` followed by the
+ * linking element `element`: Kind|er 336, Kind|es 33, Kind 25 (Kindbett).
+ */
+export async function linkingCount(head: string, element: string): Promise<number> {
+  const letter = fileLetter(head);
+  if (!LETTERS.includes(letter)) return 0;
+  const profile = (await loadLetter(letter)).linking[head];
+  if (!profile) return 0;
+  for (const item of profile.split(',')) {
+    const colon = item.lastIndexOf(':');
+    if (item.slice(0, colon) === element) return Number(item.slice(colon + 1));
+  }
+  return 0;
+}
+
 export async function lookup(input: string): Promise<Lookup> {
   const lower = normalize(input);
   if (!/^[a-zäöüß]+$/.test(lower)) return { status: 'unknown' };
   const entry = await find(lower);
   if (entry) return { status: 'word', entry };
+  if (!(await isAttested(lower))) return { status: 'unknown' };
   const parts = await splitCompound(lower);
   if (parts) {
     const word = parts.join('').toLowerCase();
@@ -123,7 +170,7 @@ export async function suggestions(prefix: string, exclude: Set<string>, count = 
   const preferred: Entry[] = [];
   const rest: Entry[] = [];
   for (const e of entries) {
-    if (e.tier !== 2 && e.tier !== 3) continue;
+    if ((e.tier !== 2 && e.tier !== 3) || e.hidden) continue;
     const lower = e.word.toLowerCase();
     if (lower.length < 4 || !matches(lower) || exclude.has(lower)) continue;
     (isBaseForm(e.word, byLower) ? preferred : rest).push(e);
@@ -142,14 +189,24 @@ const NOUN_ENDINGS = ['s', 'es', 'n', 'en', 'e', 'er', 'ern', 'nen'];
  *   verb:      infinitive with a present participle ("laufen" + "laufend")
  *   adjective: undeclined form whose declined form exists ("schnell" + "schnelle")
  */
-function isBaseForm(word: string, byLower: Map<string, Entry>): boolean {
+export function isBaseForm(word: string, byLower: Map<string, Entry>): boolean {
   const lower = word.toLowerCase();
   const has = (w: string) => byLower.has(w);
   if (word[0] !== lower[0]) {
+    const isNoun = (w: string) => {
+      const e = byLower.get(w);
+      return e !== undefined && e.word[0] !== e.word[0].toLowerCase();
+    };
+    // Plurals with umlaut: Ärzte -> Arzt, Auskünfte -> Auskunft, Häuser -> Haus.
+    const lastUmlaut = Math.max(lower.lastIndexOf('ä'), lower.lastIndexOf('ö'), lower.lastIndexOf('ü'));
+    const withoutUmlaut =
+      lastUmlaut < 0
+        ? null
+        : lower.slice(0, lastUmlaut) + { ä: 'a', ö: 'o', ü: 'u' }[lower[lastUmlaut] as 'ä'] + lower.slice(lastUmlaut + 1);
     return !NOUN_ENDINGS.some((end) => {
       if (!lower.endsWith(end)) return false;
-      const stem = byLower.get(lower.slice(0, -end.length));
-      return stem !== undefined && stem.word[0] !== stem.word[0].toLowerCase();
+      if (isNoun(lower.slice(0, -end.length))) return true;
+      return withoutUmlaut !== null && isNoun(withoutUmlaut.slice(0, -end.length));
     });
   }
   if (/(en|ern|eln)$/.test(lower) && has(lower + 'd')) return true;

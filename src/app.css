@@ -21,6 +21,8 @@
 
   color-scheme: dark;
   font-family: var(--sans);
+  /* The serif (Georgia) uses old-style figures by default: "0" looks too small. */
+  font-variant-numeric: lining-nums;
   color: var(--paper);
   background: var(--night);
   -webkit-text-size-adjust: 100%;
@@ -167,5 +169,38 @@ button:disabled {
   *::after {
     animation: none !important;
     transition: none !important;
+  }
+}
+
+.chip.checking {
+  opacity: 0.55;
+}
+
+.chip.unknown {
+  border-style: dashed;
+  color: var(--mist);
+}
+
+.chip.compound small {
+  color: var(--tier-2);
+}
+
+.chip.manual small {
+  color: var(--ok);
+}
+
+.chip.missed {
+  border-style: dashed;
+  color: var(--mist);
+}
+
+.pop {
+  animation: pop 0.2s ease-out;
+}
+
+@keyframes pop {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
   }
 }

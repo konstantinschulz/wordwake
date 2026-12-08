@@ -14,6 +14,8 @@ export interface Round {
   words: FoundWord[];
   /** Words the dictionary did not know and the player did not count. */
   rejected: string[];
+  /** Zungenspitze: the words the player did not guess. */
+  missed?: string[];
 }
 
 export interface Settings {
@@ -36,7 +38,7 @@ const KEY = 'wordwake:v1';
 export const DURATIONS = [30, 60, 90, 120];
 
 function empty(): SavedState {
-  return { version: 1, settings: { seconds: 60 }, rounds: [] };
+  return { version: 1, settings: { seconds: 30 }, rounds: [] };
 }
 
 function isState(value: unknown): value is SavedState {

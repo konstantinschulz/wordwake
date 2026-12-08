@@ -1,10 +1,12 @@
 <script lang="ts">
   import Home from './screens/Home.svelte';
-  import Game from './screens/Game.svelte';
+  import SearchGame from './screens/SearchGame.svelte';
+  import TongueGame from './screens/TongueGame.svelte';
+  import ChainGame from './screens/ChainGame.svelte';
   import Result from './screens/Result.svelte';
   import Data from './screens/Data.svelte';
   import { load, save, best, setOwnWord, type Round, type SavedState } from './lib/storage';
-  import type { ModeId } from './lib/modes';
+  import { isSearchMode, type ModeId } from './lib/modes';
 
   type Screen =
     | { name: 'home' }
@@ -51,13 +53,24 @@
   />
 {:else if screen.name === 'game'}
   {#key screen.key}
-    <Game
-      mode={screen.mode}
-      seconds={saved.settings.seconds}
-      ownWords={saved.ownWords ?? {}}
-      onFinish={finish}
-      onCancel={home}
-    />
+    {#if isSearchMode(screen.mode)}
+      <SearchGame
+        mode={screen.mode}
+        seconds={saved.settings.seconds}
+        ownWords={saved.ownWords ?? {}}
+        onFinish={finish}
+        onCancel={home}
+      />
+    {:else if screen.mode === 'tongue'}
+      <TongueGame seconds={saved.settings.seconds} onFinish={finish} onCancel={home} />
+    {:else}
+      <ChainGame
+        seconds={saved.settings.seconds}
+        ownWords={saved.ownWords ?? {}}
+        onFinish={finish}
+        onCancel={home}
+      />
+    {/if}
   {/key}
 {:else if screen.name === 'result'}
   <Result

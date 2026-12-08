@@ -10,9 +10,19 @@ public/words/ is not tracked in git: `npm run build` runs this script first.
 To update a source, change its commit and checksum below.
 
 Output: public/words/<letter>.json for a..z, each
-  {"w": ["Abend", ...], "t": "1243..."}
+  {"w": ["Abend", ...], "t": "1243...", "h": [17, 942, ...]}
 where t[i] is the rarity tier of w[i]:
-  1 = everyday, 2 = common, 3 = uncommon, 4 = rare / not in the frequency list.
+  1 = everyday, 2 = common, 3 = uncommon, 4 = rare / not in the frequency list,
+h lists the indices of words on tools/blocklist.txt (valid when typed, but
+never shown by the app on its own), and a lists attested compounds: lower-case
+words that are not in the word list but occur at least twice in the subtitle
+corpus and split into known words (putzerfisch, sockenschublade). The app
+accepts a compound missing from the word list only if it is attested, so
+made-up ones like "planstatt" do not count. f maps the first part of
+compounds to how often each linking element follows it in the word list
+("kind": "er:336,es:33,s:26,:25" for Kinder|arzt, Kindes|wohl, Kinds|kopf,
+Kind|bett), so the word chain can pick the usual reading: Kinder|stube, not
+Kind + "erstube".
 Words starting with Ä/Ö/Ü are filed under A/O/U.
 
 Usage: python3 tools/build_words.py [--if-missing]
@@ -25,11 +35,12 @@ import math
 import re
 import sys
 import urllib.request
-from collections import defaultdict
+from collections import Counter, defaultdict
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 CACHE = ROOT / "tools" / ".cache"
+BLOCKLIST = ROOT / "tools" / "blocklist.txt"
 OUT = ROOT / "public" / "words"
 
 WORDS = (
@@ -89,6 +100,99 @@ def zipf_tiers(freq_path: Path) -> dict[str, int]:
     return tiers
 
 
+def load_blocklist() -> tuple[set[str], tuple[str, ...]]:
+    """Exact words and prefixes (entries ending in *) from tools/blocklist.txt."""
+    exact, prefixes = set(), []
+    for line in BLOCKLIST.read_text(encoding="utf-8").splitlines():
+        entry = line.strip().lower()
+        if not entry or entry.startswith("#"):
+            continue
+        if entry.endswith("*"):
+            prefixes.append(entry[:-1])
+        else:
+            exact.add(entry)
+    return exact, tuple(prefixes)
+
+
+LINKS = ["", "s", "n", "en", "es", "e", "er"]
+ATTESTED = re.compile(r"^[a-zäöüß]{6,}$")
+
+
+def attested_compounds(words_path: Path, freq_path: Path) -> list[str]:
+    """Compounds from the subtitle corpus (seen at least twice) that the word
+    list lacks but that split into a known word + a known noun."""
+    with words_path.open(encoding="utf-8") as f:
+        source = [line.strip() for line in f if line.strip()]
+    known = {w.lower() for w in source}
+    nouns = {w.lower() for w in source if w[0].isupper()}
+    out = []
+    with freq_path.open(encoding="utf-8") as f:
+        for line in f:
+            parts = line.split()
+            if len(parts) != 2 or int(parts[1]) < 2:
+                continue
+            word = parts[0]
+            if not ATTESTED.match(word) or word in known:
+                continue
+            if any(splits(word, i, known, nouns) for i in range(3, len(word) - 2)):
+                out.append(word)
+    return out
+
+
+def splits(word: str, i: int, known: set[str], nouns: set[str]) -> bool:
+    if word[i:] not in nouns:
+        return False
+    front = word[:i]
+    for link in LINKS:
+        if link and not front.endswith(link):
+            continue
+        head = front[: len(front) - len(link)]
+        if len(head) >= 3 and head in known:
+            return True
+    return False
+
+
+UMLAUT_BACK = {"ä": "a", "ö": "o", "ü": "u"}
+
+
+def linking_profiles(words_path: Path) -> dict[str, Counter]:
+    """For each first part of a noun compound in the word list, how often each
+    linking element follows it. A first part is a noun, a noun without its
+    final -e (Sprach|test) or a noun with plural umlaut (Büch|er|regal)."""
+    with words_path.open(encoding="utf-8") as f:
+        source = [line.strip() for line in f if line.strip()]
+    nouns = {w.lower() for w in source if w[0].isupper()}
+
+    def is_head(h: str) -> bool:
+        if h in nouns or h + "e" in nouns:
+            return True
+        for i in range(len(h) - 1, -1, -1):  # last vowel: umlaut back to a/o/u
+            if h[i] in UMLAUT_BACK:
+                return h[:i] + UMLAUT_BACK[h[i]] + h[i + 1 :] in nouns
+            if h[i] in "aeiou":
+                return False
+        return False
+
+    counts: dict[str, Counter] = defaultdict(Counter)
+    for word in source:
+        if not word[0].isupper() or len(word) < 7:
+            continue
+        lower = word.lower()
+        seen = set()
+        for i in range(3, len(lower) - 2):
+            if lower[i:] not in nouns:
+                continue
+            front = lower[:i]
+            for link in LINKS:
+                if link and not front.endswith(link):
+                    continue
+                head = front[: len(front) - len(link)]
+                if len(head) >= 3 and (head, link) not in seen and is_head(head):
+                    seen.add((head, link))
+                    counts[head][link] += 1
+    return counts
+
+
 def main() -> None:
     if "--if-missing" in sys.argv[1:] and all(
         (OUT / f"{c}.json").exists() for c in "abcdefghijklmnopqrstuvwxyz"
@@ -97,6 +201,15 @@ def main() -> None:
     words_path = fetch(WORDS, "german-wordlist.txt")
     freq_path = fetch(FREQ, "de_full.txt")
     tiers = zipf_tiers(freq_path)
+    blocked_exact, blocked_prefixes = load_blocklist()
+    profiles: dict[str, dict[str, str]] = defaultdict(dict)
+    for head, counter in linking_profiles(words_path).items():
+        common = [(link, n) for link, n in counter.most_common() if n >= 2]
+        if common:
+            profiles[FOLD.get(head[0], head[0])][head] = ",".join(f"{link}:{n}" for link, n in common)
+    attested: dict[str, list[str]] = defaultdict(list)
+    for word in attested_compounds(words_path, freq_path):
+        attested[FOLD.get(word[0], word[0])].append(word)
 
     buckets: dict[str, dict[str, int]] = defaultdict(dict)
     with words_path.open(encoding="utf-8") as f:
@@ -115,21 +228,32 @@ def main() -> None:
         # Keep one spelling per lower-case form ("Essen"/"essen"): the capitalised
         # one, which sorts first among equal lower-case keys.
         seen = set()
-        words, tier_str = [], []
+        words, tier_str, hidden = [], [], []
         for word in sorted(buckets[letter], key=lambda w: (w.lower(), w)):
             key = word.lower()
             if key in seen:
                 continue
             seen.add(key)
+            if key in blocked_exact or key.startswith(blocked_prefixes):
+                hidden.append(len(words))
             words.append(word)
             tier_str.append(str(buckets[letter][word]))
-        data = {"w": words, "t": "".join(tier_str)}
+        data = {
+            "w": words,
+            "t": "".join(tier_str),
+            "h": hidden,
+            "a": sorted(attested[letter]),
+            "f": dict(sorted(profiles[letter].items())),
+        }
         (OUT / f"{letter}.json").write_text(
             json.dumps(data, ensure_ascii=False, separators=(",", ":")),
             encoding="utf-8",
         )
         hist = {t: tier_str.count(t) for t in "1234"}
-        print(f"{letter}: {len(words):6d} words  tiers {hist}")
+        print(
+            f"{letter}: {len(words):6d} words  tiers {hist}  hidden {len(hidden)}"
+            f"  attested {len(attested[letter])}"
+        )
 
 
 if __name__ == "__main__":

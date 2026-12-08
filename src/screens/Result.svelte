@@ -1,6 +1,6 @@
 <script lang="ts">
   import { suggestions, normalize, type Entry, type Tier } from '../lib/dictionary';
-  import { MODES, MANUAL_POINTS, TIER_LABEL } from '../lib/modes';
+  import { isSearchMode, MODES, MANUAL_POINTS, TIER_LABEL } from '../lib/modes';
   import { score, type Round } from '../lib/storage';
 
   interface Props {
@@ -22,15 +22,35 @@
       .filter((t) => t.count > 0),
   );
 
-  let missed: Entry[] = $state([]);
+  const subtitle = $derived(
+    [mode.title, mode.display(round.prompt), `${round.seconds} s`].filter(Boolean).join(' · '),
+  );
+  const wordsHeading = $derived(
+    round.mode === 'tongue' ? 'Erraten' : round.mode === 'chain' ? 'Deine Kette' : 'Deine Wörter',
+  );
+
+  // "Wieder wach?": for Zungenspitze the words not guessed, for the search
+  // modes familiar words that would have fitted.
+  let suggested: Entry[] = $state([]);
   $effect(() => {
+    if (!isSearchMode(round.mode)) return;
     const exclude = new Set(round.words.map((w) => normalize(w.word)));
     suggestions(round.prompt, exclude)
-      .then((list) => (missed = list))
-      .catch(() => (missed = []));
+      .then((list) => (suggested = list))
+      .catch(() => (suggested = []));
   });
 
+  /** Wortkette: words confirmed here (saved for future chains, not added to this one). */
+  let confirmed: string[] = $state([]);
+
   function accept(text: string) {
+    if (round.mode === 'chain') {
+      // The word did not continue the chain during the round, so it is not
+      // added to it; it counts from the next chain on.
+      confirmed = [...confirmed, text];
+      onChange({ ...round, rejected: round.rejected.filter((r) => r !== text) }, text, true);
+      return;
+    }
     onChange(
       {
         ...round,
@@ -58,7 +78,7 @@
 
 <main>
   <header>
-    <span class="eyebrow">{mode.title} · {mode.display(round.prompt)} · {round.seconds} s</span>
+    <span class="eyebrow">{subtitle}</span>
     <div class="total">
       <strong>{total}</strong>
       <span>{total === 1 ? 'Punkt' : 'Punkte'}</span>
@@ -78,8 +98,8 @@
 
   {#if round.words.length > 0}
     <section>
-      <h2>Deine Wörter</h2>
-      <ul class="chips">
+      <h2>{wordsHeading}</h2>
+      <ul class="chips" class:chain={round.mode === 'chain'}>
         {#each round.words as w, i (w.word)}
           <li class="chip tier-{w.tier ?? 2}" class:manual={w.source === 'manual'}>
             {w.word}<small>+{w.points}</small>
@@ -92,26 +112,47 @@
     </section>
   {/if}
 
-  {#if round.rejected.length > 0}
+  {#if round.rejected.length > 0 || confirmed.length > 0}
     <section>
       <h2>Nicht im Wörterbuch</h2>
-      <p class="muted small">Ist doch ein Wort? Tippe es an, dann zählt es {MANUAL_POINTS} Punkt – auch in allen künftigen Runden.</p>
+      <p class="muted small">
+        {#if round.mode === 'chain'}
+          Ist doch ein Wort? Tippe es an, dann zählt es in künftigen Ketten.
+        {:else}
+          Ist doch ein Wort? Tippe es an, dann zählt es {MANUAL_POINTS} Punkt – auch in allen künftigen Runden.
+        {/if}
+      </p>
       <ul class="chips">
         {#each round.rejected as text (text)}
           <li>
-            <button class="chip unknown" onclick={() => accept(text)}>{text}<small>+ zählen</small></button>
+            <button class="chip unknown" onclick={() => accept(text)}
+              >{text}<small>{round.mode === 'chain' ? '+ merken' : '+ zählen'}</small></button
+            >
           </li>
+        {/each}
+        {#each confirmed as text (text)}
+          <li class="chip manual">{text}<small>✓ gemerkt</small></li>
         {/each}
       </ul>
     </section>
   {/if}
 
-  {#if missed.length > 0}
+  {#if round.missed?.length}
+    <section>
+      <h2>Wieder wach?</h2>
+      <p class="muted small">Diese Wörter hast du nicht erraten:</p>
+      <ul class="chips">
+        {#each round.missed as word (word)}
+          <li class="chip">{word}</li>
+        {/each}
+      </ul>
+    </section>
+  {:else if suggested.length > 0}
     <section>
       <h2>Wieder wach?</h2>
       <p class="muted small">Diese Wörter hättest du auch finden können:</p>
       <ul class="chips">
-        {#each missed as m (m.word)}
+        {#each suggested as m (m.word)}
           <li class="chip tier-{m.tier}">{m.word}</li>
         {/each}
       </ul>
@@ -120,7 +161,7 @@
 
   <div class="actions">
     <button class="btn" onclick={onAgain}>Nochmal</button>
-    <button class="btn ghost" onclick={onHome}>Start</button>
+    <button class="btn ghost" onclick={onHome}>Spielauswahl</button>
   </div>
 </main>
 
@@ -192,6 +233,22 @@
 
   .chip.manual small {
     color: var(--ok);
+  }
+
+  /* Wortkette: arrows between the links. */
+  .chips.chain {
+    column-gap: 22px;
+  }
+
+  .chips.chain li {
+    position: relative;
+  }
+
+  .chips.chain li + li::before {
+    content: '→';
+    position: absolute;
+    left: -17px;
+    color: var(--mist);
   }
 
   .undo {

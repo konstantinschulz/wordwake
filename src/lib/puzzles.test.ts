@@ -1,0 +1,194 @@
+import { readFile } from 'node:fs/promises';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { find, loadLetter, lookup, suggestions } from './dictionary';
+import { checkChainStep, checkTongueGuess, continuesWell, newChainStart, newTonguePuzzle } from './puzzles';
+
+beforeAll(() => {
+  // The app fetches ./words/<letter>.json; here they come straight from disk.
+  vi.stubGlobal('fetch', async (url: string) => {
+    const file = new URL(`../../public/words/${url.split('/').pop()}`, import.meta.url);
+    return new Response(await readFile(file));
+  });
+});
+
+describe('Wortkette', () => {
+  it.each([
+    // [previous link, word, next link]
+    ['Haus', 'Haustür', 'Tür'],
+    ['Tür', 'Türklinke', 'Klinke'],
+    ['Klinke', 'Klinkenputzer', 'Putzer'], // linking element -n-
+    ['Haus', 'Hausaufgabe', 'Aufgabe'], // not Auf + Gabe
+    ['Sonne', 'Sonnenschein', 'Schein'],
+    ['Wasser', 'Wasserflasche', 'Flasche'],
+    ['Sprache', 'Sprachenvielfalt', 'Vielfalt'], // not Viel + falt
+    // The previous link loses its final -e: Sprach|test, Schul|bus, Hilf|s|mittel.
+    ['Sprache', 'Sprachtest', 'Test'],
+    ['Schule', 'Schulbus', 'Bus'],
+    ['Kirche', 'Kirchturm', 'Turm'],
+    ['Erde', 'Erdbeben', 'Beben'],
+    ['Hilfe', 'Hilfsmittel', 'Mittel'],
+    // Plural with umlaut: Bücher|regal, Hände|druck, Gäste|zimmer.
+    ['Buch', 'Bücherregal', 'Regal'],
+    ['Hand', 'Händedruck', 'Druck'],
+    ['Gast', 'Gästezimmer', 'Zimmer'],
+    // Compounds the dictionary does not know, but the subtitle corpus does.
+    ['Putzer', 'Putzerfisch', 'Fisch'],
+    ['Socken', 'Sockenschublade', 'Schublade'],
+    // Several readings: Geist|er|haus, not Geist|erhaus (from the verb "erhausen").
+    ['Geist', 'Geisterhaus', 'Haus'],
+    ['Kind', 'Kinderarzt', 'Arzt'],
+    ['Tag', 'Tageszeitung', 'Zeitung'],
+    // The usual linking element decides between readings.
+    ['Kind', 'Kinderstube', 'Stube'], // not Kind + Ers + Tube
+    ['Zeit', 'Zeitstempel', 'Stempel'], // not Zeit|s|tempel
+    ['Arbeit', 'Arbeitsamt', 'Amt'], // not Arbeit + Samt
+    // The next link is a noun in its base form, and not a rare fragment.
+    ['Hand', 'Handgelenks', 'Gelenk'],
+    ['Buch', 'Buchhaltern', 'Halter'],
+    ['Geist', 'Geisteswissenschaften', 'Wissenschaft'],
+    ['Kind', 'Kinderabteilung', 'Abteilung'], // not Abt + Eilung
+    ['Feuer', 'Feuerlöscher', 'Löscher'],
+    ['Haus', 'Hausregeln', 'Regel'],
+    ['Wasser', 'Wasserhaus', 'Haus'], // not "Hau"
+    ['Tür', 'Türsteher', 'Steher'], // -er makes a noun of its own
+    ['Baum', 'Baumblüte', 'Blüte'], // not "Blut"
+    // A noun of its own is not cut down to a shorter word.
+    ['Haus', 'Hausmann', 'Mann'], // not "Man"
+    ['Buch', 'Buchladen', 'Laden'], // not "Lade"
+    ['Zeit', 'Zeitreise', 'Reise'], // not "Reis"
+    ['Haus', 'Hausmarke', 'Marke'], // not "Mark"
+    ['Tag', 'Tagesdecke', 'Decke'], // not "Deck"
+    ['Arbeit', 'Arbeitsessen', 'Essen'], // not "Esse"
+    ['Wasser', 'Wassergraben', 'Graben'], // not "Grab"
+    ['Hand', 'Handhabe', 'Habe'], // not "Hab"
+    ['Tür', 'Türspion', 'Spion'], // not Türs + Pion
+    ['Stadt', 'Stadträte', 'Rat'], // umlaut plural
+    ['Kind', 'Kinderbücher', 'Buch'],
+    ['Haus', 'Hauseigentümer', 'Eigentümer'], // not "Eigentum"
+    ['Tag', 'Tagesstätte', 'Stätte'], // not "Statt"
+  ])('%s → %s → %s', async (link, word, next) => {
+    expect(await checkChainStep(word, link)).toMatchObject({ ok: true, word, next });
+  });
+
+  it.each([
+    // [previous link, word, reason]
+    ['Putzer', 'Putzeimer', 'start'], // the link must be a whole part: Putz|eimer
+    ['Haus', 'Baum', 'start'],
+    // Not a noun: derivations, adjectives, verbs.
+    ['Plan', 'planvoll', 'noun'],
+    ['Haus', 'haushoch', 'noun'],
+    ['Kind', 'kindisch', 'noun'],
+    ['Geist', 'geistesgestört', 'noun'],
+    ['Sprache', 'Sprach', 'noun'], // "sprach" is a verb form
+    // Made up: splits into words, but neither in the dictionary nor in the corpus.
+    ['Plan', 'Planstatt', 'unknown'],
+    ['Putzer', 'Putzerleichterung', 'unknown'],
+    ['Haus', 'Hauskatzenfutter', 'unknown'],
+    ['Tür', 'Türkei', 'unknown'], // a name; the dictionary has none
+    // Known nouns that are no compound with the link.
+    ['Tür', 'Türke', 'compound'],
+    ['Tür', 'Türen', 'compound'],
+    ['Hand', 'Händler', 'compound'], // umlaut only with a plural ending
+    ['Kind', 'Kindlein', 'compound'], // -lein is a suffix
+    // Endings and fragments, not parts of a compound.
+    ['Geist', 'Geistern', 'compound'], // Geister + n, not Geist + Ern
+    ['Kind', 'Kindern', 'compound'],
+    ['Tür', 'Türken', 'compound'], // not Tür + Ken
+    ['Auto', 'Autoren', 'compound'], // not Auto + Ren
+    ['Auto', 'Automaten', 'compound'], // Automat + en, not Auto + Mate
+    ['Plan', 'Planken', 'compound'],
+    ['Liebe', 'Liebelei', 'compound'], // not Liebe + Lei
+    ['Arbeit', 'Arbeitslosigkeit', 'compound'], // arbeitslos + igkeit
+    ['Arbeit', 'Arbeitslose', 'compound'], // arbeitslos + e
+  ])('%s → %s wird abgelehnt (%s)', async (link, word, reason) => {
+    expect(await checkChainStep(word, link)).toEqual({ ok: false, reason });
+  });
+
+  it('zählt bestätigte eigene Wörter', async () => {
+    const own = { hauskatzenfutter: 'Hauskatzenfutter', planstatt: 'Planstatt' };
+    expect(await checkChainStep('Hauskatzenfutter', 'Haus', own)).toMatchObject({
+      ok: true,
+      next: 'Futter',
+      source: 'manual',
+    });
+    expect(await checkChainStep('planstatt', 'Plan', own)).toMatchObject({ ok: true, word: 'Planstatt', next: 'Statt' });
+  });
+
+  // The general rule behind the examples above: whatever the player types,
+  // the chain only ever continues with a real noun from the dictionary.
+  it('geht immer mit einem Substantiv aus dem Wörterbuch weiter', async () => {
+    let checked = 0;
+    for (const start of ['Geist', 'Haus', 'Hand', 'Sprache', 'Wasser', 'Kind', 'Buch', 'Schule', 'Tür', 'Zeit']) {
+      const lower = start.toLowerCase();
+      const { entries } = await loadLetter(lower[0]);
+      const words = entries.filter((e) => e.word.toLowerCase().startsWith(lower)).slice(0, 400);
+      for (const { word } of words) {
+        const step = await checkChainStep(word, start);
+        if (!step.ok) continue;
+        checked++;
+        const path = `${start} → ${word} → ${step.next}`;
+        expect(step.word[0], path).toBe(step.word[0].toUpperCase()); // the typed word is a noun
+        expect(step.next[0], path).toBe(step.next[0].toUpperCase()); // so is the next link
+        expect(await find(step.next.toLowerCase()), path).toBeDefined(); // a real word
+        expect(step.next, path).not.toMatch(/^(Lein|Chen)$/); // not a suffix
+        // In its base form: the next link continues from itself unchanged.
+        const again = await checkChainStep(step.next + 'haus', step.next);
+        if (again.ok) expect(again.word.toLowerCase(), path).toBe((step.next + 'haus').toLowerCase());
+      }
+    }
+    expect(checked).toBeGreaterThan(500);
+  }, 60_000);
+
+  it('beginnt mit einem alltäglichen, nicht gesperrten Substantiv, das sich gut fortsetzen lässt', async () => {
+    for (let i = 0; i < 30; i++) {
+      const start = await newChainStart(new Set());
+      expect(start[0]).toBe(start[0].toUpperCase());
+      expect(start).not.toMatch(/^(Arsch|Neger|Idiot)/);
+      expect(await continuesWell(start), start).toBe(true);
+    }
+  }, 60_000);
+
+  it('erkennt schlechte Startwörter', async () => {
+    expect(await continuesWell('Haus')).toBe(true);
+    expect(await continuesWell('Nation')).toBe(false); // mostly "national…"
+  });
+});
+
+describe('Anfangsbuchstabe und Wortanfang', () => {
+  it('zählt nur belegte Zusammensetzungen, die nicht im Wörterbuch stehen', async () => {
+    expect(await lookup('Sockenschublade')).toMatchObject({ status: 'compound', word: 'Sockenschublade' });
+    expect(await lookup('Putzerfisch')).toMatchObject({ status: 'compound' });
+    expect(await lookup('Planstatt')).toEqual({ status: 'unknown' });
+    expect(await lookup('Hauskatzenfutter')).toEqual({ status: 'unknown' });
+  });
+});
+
+describe('Zungenspitze', () => {
+  const kerze = { answer: { word: 'Kerze', tier: 2 as const }, order: [0, 4, 1, 2, 3] };
+
+  it('akzeptiert die Lösung, unabhängig von Groß- und Kleinschreibung', async () => {
+    expect(await checkTongueGuess('kerze', kerze, 1)).toMatchObject({ word: 'Kerze' });
+  });
+
+  it('akzeptiert ein anderes Wort, das zu den sichtbaren Buchstaben passt', async () => {
+    // K _ _ _ E: "Kanne" fits as well.
+    expect(await checkTongueGuess('Kanne', kerze, 2)).toMatchObject({ word: 'Kanne' });
+  });
+
+  it('lehnt Wörter ab, die nicht passen', async () => {
+    expect(await checkTongueGuess('Kanne', { ...kerze, order: [0, 1, 2, 3, 4] }, 2)).toBeNull(); // K E _ _ _
+    expect(await checkTongueGuess('Kerzen', kerze, 1)).toBeNull();
+    expect(await checkTongueGuess('Kxyze', kerze, 1)).toBeNull();
+  });
+});
+
+describe('Sperrliste', () => {
+  it('Rätselwörter und Vorschläge enthalten nie gesperrte Wörter', async () => {
+    for (let i = 0; i < 200; i++) expect((await newTonguePuzzle(new Set())).answer.hidden).toBeUndefined();
+    for (const prefix of ['a', 'h', 'n', 'p', 's', 'w', 'ar', 'pi']) {
+      for (let i = 0; i < 10; i++) {
+        for (const e of await suggestions(prefix, new Set())) expect(e.hidden, e.word).toBeUndefined();
+      }
+    }
+  });
+});

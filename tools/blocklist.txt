@@ -1,0 +1,88 @@
+# Words the app never shows on its own (puzzle words, chain starts, "Wieder wach?"
+# suggestions). Typed by the player, they still count: they are real words.
+#
+# One lower-case word per line. A trailing * blocks every word starting with it
+# ("arsch*" blocks Arschloch, but not Barsch). Lines starting with # are comments.
+# After a change: npm run words (or npm run build).
+
+# Vulgär
+arsch*
+bumsen
+dödel
+fick*
+fotze*
+kack*
+möpse
+möse*
+morgenlatte
+muschi*
+nippel*
+onanieren
+orgasmus*
+penis*
+pimmel*
+pimpern
+piss*
+poppen
+porno*
+scheiß*
+scheiss*
+schwanzlutscher*
+titte*
+tittchen
+vagina*
+vögeln
+wichs*
+
+# Beleidigungen
+asozial*
+assi
+bastard*
+blödmann*
+debil*
+depp*
+dumpfbacke*
+dummi
+dummkopf*
+flittchen
+hackfresse*
+hure*
+huren*
+idiot*
+kretin*
+miststück*
+missgeburt*
+mongo
+mongoloid*
+nutte*
+penner*
+schlampe
+schlampen
+schwachkopf*
+spast*
+trottel*
+vollidiot*
+vollpfosten*
+wichser*
+
+# Diskriminierend
+bimbo*
+judensau*
+kampflesbe*
+kanake*
+kümmeltürke*
+mohr
+mohren
+mohrenkopf*
+neger*
+nigger*
+polacke*
+schlitzauge*
+schwuchtel*
+untermensch*
+zigeuner*
+
+# Englisch, über die Untertitel-Häufigkeiten hereingekommen
+bunny
+internal
+office

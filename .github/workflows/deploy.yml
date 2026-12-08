@@ -33,6 +33,7 @@ jobs:
       - run: npm ci
       - run: npm run check
       - run: npm run build # also builds public/words/ (Python 3 is preinstalled)
+      - run: npx vitest run # game logic (word chain rules, puzzles, blocklist)
       # Browser tests against the build, e.g. that the on-screen keyboard never hides the game status.
       - run: npx playwright install --with-deps chromium
       - run: npx playwright test
