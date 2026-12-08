@@ -3,3 +3,5 @@ dist/
 tools/.cache/
 .DS_Store
 public/words/
+test-results/
+playwright-report/

@@ -44,10 +44,6 @@
   const secondsLeft = $derived(Math.ceil(remaining / 1000));
   const urgent = $derived(phase === 'running' && remaining <= 10_000);
 
-  // Ring geometry
-  const R = 52;
-  const C = 2 * Math.PI * R;
-
   function start() {
     if (phase !== 'ready') return;
     phase = 'running';
@@ -147,27 +143,37 @@
   }
 </script>
 
+<!--
+  Layout rule: everything needed while typing (time, score, prompt, feedback,
+  input) sits in one compact block at the top. The on-screen keyboard covers
+  the bottom of the screen, so it can only hide the word list below.
+  tests/keyboard.spec.ts checks this for several phone sizes.
+-->
 <main class:urgent>
-  <div class="top">
+  <div class="status">
     <button class="close" aria-label="Runde abbrechen" onclick={onCancel}>✕</button>
-    <span class="eyebrow">{mode.title}</span>
-    <span class="score" aria-live="polite"><strong>{score}</strong> Pkt.</span>
+    <div class="prompt" class:long={prompt.length > 2} data-testid="prompt">{mode.display(prompt)}</div>
+    <div class="time" data-testid="time" aria-label="{secondsLeft} Sekunden übrig">
+      <strong>{secondsLeft}</strong> s
+    </div>
+    <div class="score" data-testid="score" aria-live="polite"><strong>{score}</strong> Pkt.</div>
   </div>
 
-  <div class="dial">
-    <svg viewBox="0 0 120 120" aria-hidden="true">
-      <circle cx="60" cy="60" r={R} class="track" />
-      <circle
-        cx="60"
-        cy="60"
-        r={R}
-        class="progress"
-        stroke-dasharray={C}
-        stroke-dashoffset={C * (1 - fraction)}
-      />
-    </svg>
-    <div class="prompt" class:long={prompt.length > 2}>{mode.display(prompt)}</div>
-    <div class="time" aria-label="{secondsLeft} Sekunden übrig">{secondsLeft}</div>
+  <div
+    class="bar"
+    role="progressbar"
+    aria-label="Verbleibende Zeit"
+    aria-valuemin="0"
+    aria-valuemax={seconds}
+    aria-valuenow={secondsLeft}
+  >
+    <div style:transform="scaleX({fraction})"></div>
+  </div>
+
+  <div class="feedback" data-testid="feedback" aria-live="polite">
+    {#key feedbackId}
+      {#if feedback}<span class={feedback.kind}>{feedback.text}</span>{/if}
+    {/key}
   </div>
 
   <form onsubmit={submit} class="entry">
@@ -188,135 +194,106 @@
     <button class="send" type="submit" aria-label="Wort abschicken" disabled={phase === 'done'}>↵</button>
   </form>
 
-  <div class="feedback" aria-live="polite">
-    {#key feedbackId}
-      {#if feedback}<span class={feedback.kind}>{feedback.text}</span>{/if}
-    {/key}
-  </div>
-
   {#if phase === 'ready'}
     <div class="ready">
+      <p class="eyebrow">{mode.title}</p>
+      <p class="muted">{mode.tagline}. Die Zeit läuft ab dem ersten Wort, seltenere Wörter bringen mehr Punkte.</p>
       <button class="btn" onclick={startFromButton}>Los geht’s</button>
       <button class="btn ghost" onclick={reroll}>Anderer {modeId === 'letter' ? 'Buchstabe' : 'Anfang'}</button>
-      <p class="muted">Die Zeit läuft ab dem ersten Wort. Seltenere Wörter bringen mehr Punkte.</p>
     </div>
   {:else}
-    <ul class="chips found">
-      {#each entries as e (e.key)}
-        {#if e.state === 'found'}
-          <li
-            class="chip tier-{e.found.tier ?? 2}"
-            class:compound={e.found.source === 'compound'}
-            class:manual={e.found.source === 'manual'}
-          >
-            {e.found.word}<small>+{e.found.points}</small>
-          </li>
-        {:else if e.state === 'checking'}
-          <li class="chip checking">{e.text}</li>
-        {:else}
-          <li class="chip unknown">{e.text}<small>?</small></li>
-        {/if}
-      {/each}
-    </ul>
-    {#if phase === 'running'}
-      <button class="link stop" onclick={() => void end()}>Runde beenden</button>
-    {/if}
+    <div class="words">
+      <ul class="chips" data-testid="words">
+        {#each entries as e (e.key)}
+          {#if e.state === 'found'}
+            <li
+              class="chip tier-{e.found.tier ?? 2}"
+              class:compound={e.found.source === 'compound'}
+              class:manual={e.found.source === 'manual'}
+            >
+              {e.found.word}<small>+{e.found.points}</small>
+            </li>
+          {:else if e.state === 'checking'}
+            <li class="chip checking">{e.text}</li>
+          {:else}
+            <li class="chip unknown">{e.text}<small>?</small></li>
+          {/if}
+        {/each}
+      </ul>
+      {#if phase === 'running'}
+        <button class="link stop" onclick={() => void end()}>Runde beenden</button>
+      {/if}
+    </div>
   {/if}
 </main>
 
 <style>
+  /*
+   * Fixed to the visible part of the screen: --vv-top and --vv-height follow
+   * window.visualViewport (see main.ts). On iOS the keyboard does not shrink
+   * the page, so 100dvh alone would reach under the keyboard.
+   */
   main {
-    flex: 1;
+    position: fixed;
+    top: var(--vv-top, 0px);
+    left: 0;
+    right: 0;
+    height: var(--vv-height, 100dvh);
+    max-width: 560px;
+    margin: 0 auto;
+    padding: max(env(safe-area-inset-top), 10px) max(env(safe-area-inset-right), 16px) 0
+      max(env(safe-area-inset-left), 16px);
     display: flex;
     flex-direction: column;
-    gap: 14px;
+    gap: 10px;
   }
 
-  .top {
+  .status {
     display: grid;
-    grid-template-columns: 44px 1fr auto;
+    grid-template-columns: 40px 1fr auto auto;
     align-items: center;
-    gap: 8px;
-  }
-
-  .top .eyebrow {
-    text-align: center;
+    gap: 12px;
+    min-height: 52px;
   }
 
   .close {
-    width: 44px;
-    height: 44px;
+    width: 40px;
+    height: 40px;
     border-radius: 50%;
     background: var(--faint);
     color: var(--mist);
-    font-size: 1rem;
-  }
-
-  .score {
-    color: var(--mist);
-    font-variant-numeric: tabular-nums;
-  }
-
-  .score strong {
-    font-family: var(--serif);
-    font-size: 1.5rem;
-    color: var(--paper);
-  }
-
-  .dial {
-    position: relative;
-    width: min(46vw, 200px);
-    aspect-ratio: 1;
-    margin: 0 auto;
-    display: grid;
-    place-items: center;
-  }
-
-  .dial svg {
-    position: absolute;
-    inset: 0;
-    transform: rotate(-90deg);
-  }
-
-  .track {
-    fill: none;
-    stroke: var(--line);
-    stroke-width: 6;
-  }
-
-  .progress {
-    fill: none;
-    stroke: var(--sun);
-    stroke-width: 6;
-    stroke-linecap: round;
-    transition: stroke-dashoffset 0.1s linear, stroke 0.3s ease;
-  }
-
-  .urgent .progress {
-    stroke: var(--dawn);
+    font-size: 0.95rem;
   }
 
   .prompt {
     font-family: var(--serif);
     font-weight: 700;
-    font-size: clamp(3.2rem, 15vw, 5rem);
+    font-size: 2.6rem;
     line-height: 1;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .prompt.long {
-    font-size: clamp(2rem, 9vw, 2.8rem);
+    font-size: 1.9rem;
   }
 
-  .time {
-    position: absolute;
-    bottom: 16%;
-    font-size: 0.9rem;
-    font-weight: 600;
+  .time,
+  .score {
     color: var(--mist);
-    font-variant-numeric: tabular-nums;
+    font-variant-numeric: lining-nums tabular-nums;
+    white-space: nowrap;
   }
 
-  .urgent .time {
+  .time strong,
+  .score strong {
+    font-family: var(--serif);
+    font-size: 1.6rem;
+    color: var(--paper);
+  }
+
+  .urgent .time strong {
     color: var(--dawn);
     animation: pulse 1s ease-in-out infinite;
   }
@@ -327,51 +304,39 @@
     }
   }
 
-  .entry {
-    display: flex;
-    gap: 8px;
+  .bar {
+    height: 6px;
+    border-radius: 3px;
+    background: var(--line);
+    overflow: hidden;
+    flex: none;
   }
 
-  input {
-    flex: 1;
-    min-width: 0;
-    height: 56px;
-    padding: 0 18px;
-    border-radius: var(--radius);
-    border: 1px solid var(--line);
-    background: rgba(251, 244, 234, 0.95);
-    color: var(--night);
-    font: inherit;
-    font-size: 1.3rem; /* ≥16px, so iOS does not zoom in */
-    outline: none;
-  }
-
-  input:focus {
-    box-shadow: 0 0 0 3px rgba(246, 178, 94, 0.55);
-  }
-
-  input::placeholder {
-    color: #8a8aa3;
-  }
-
-  .send {
-    width: 56px;
-    border-radius: var(--radius);
+  .bar div {
+    height: 100%;
     background: var(--sun);
-    color: var(--night);
-    font-size: 1.4rem;
-    font-weight: 700;
+    transform-origin: left;
+    transition: transform 0.1s linear, background 0.3s ease;
   }
 
+  .urgent .bar div {
+    background: var(--dawn);
+  }
+
+  /* One fixed-height line, so new feedback never moves the input. */
   .feedback {
-    min-height: 1.4em;
+    flex: none;
+    height: 1.5em;
     font-size: 0.95rem;
     text-align: center;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .feedback span {
     animation: pop 0.25s ease-out;
-    display: inline-block;
+    display: inline;
   }
 
   .feedback .good {
@@ -388,31 +353,76 @@
 
   @keyframes pop {
     from {
-      transform: translateY(4px);
       opacity: 0;
     }
+  }
+
+  .entry {
+    display: flex;
+    gap: 8px;
+    flex: none;
+  }
+
+  input {
+    flex: 1;
+    min-width: 0;
+    height: 52px;
+    padding: 0 16px;
+    border-radius: var(--radius);
+    border: 1px solid var(--line);
+    background: rgba(251, 244, 234, 0.95);
+    color: var(--night);
+    font: inherit;
+    font-size: 1.25rem; /* ≥16px, so iOS does not zoom in */
+    outline: none;
+  }
+
+  input:focus {
+    box-shadow: 0 0 0 3px rgba(246, 178, 94, 0.55);
+  }
+
+  input::placeholder {
+    color: #8a8aa3;
+  }
+
+  .send {
+    width: 52px;
+    border-radius: var(--radius);
+    background: var(--sun);
+    color: var(--night);
+    font-size: 1.4rem;
+    font-weight: 700;
   }
 
   .ready {
     display: flex;
     flex-direction: column;
     gap: 10px;
-    margin-top: 8px;
+    margin-top: 10px;
+    overflow-y: auto;
   }
 
   .ready p {
-    text-align: center;
-    font-size: 0.92rem;
+    margin: 0;
     line-height: 1.4;
-    margin: 6px 12px 0;
   }
 
-  .found {
+  .ready .muted {
+    margin-bottom: 8px;
+  }
+
+  /* The only part that may end up under the keyboard; it scrolls on its own. */
+  .words {
+    flex: 1;
+    min-height: 0;
     overflow-y: auto;
-    align-content: flex-start;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    padding: 4px 0 max(env(safe-area-inset-bottom), 16px);
   }
 
-  .found li {
+  .words li {
     animation: pop 0.2s ease-out;
   }
 
@@ -435,6 +445,5 @@
 
   .stop {
     align-self: center;
-    margin-top: auto;
   }
 </style>

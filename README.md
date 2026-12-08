@@ -16,6 +16,7 @@ nvm use            # Node 24
 npm install
 npm run dev        # http://localhost:5173
 npm run check      # Typprüfung
+npm test           # Build + Browser-Tests (Playwright, lokal mit installiertem Chrome)
 npm run build      # Ausgabe in dist/
 npm run preview    # gebaute App inkl. Service Worker testen
 ```
@@ -30,6 +31,10 @@ Zum Testen auf dem Smartphone im selben WLAN: `npm run dev -- --host`. Auf dem S
 - `src/lib/storage.ts`: Verlauf und Einstellungen in `localStorage`, Export/Import als JSON
 - `src/sw.js`: Service Worker. `vite.config.ts` setzt beim Build die Liste der App-Dateien ein; kein PWA-Plugin nötig.
 - `public/words/*.json`: Wortlisten, erzeugt von `tools/build_words.py`
+
+## Tests
+
+`tests/keyboard.spec.ts` stellt sicher, dass die Bildschirmtastatur während einer Runde nie verdeckt, was man beim Tippen braucht: Buchstabe bzw. Wortanfang, Restzeit, Punktzahl, Rückmeldung zum letzten Wort und das Eingabefeld. Geprüft werden vier Handygrößen, je mit einer Tastatur, die die Seite überlagert (wie unter iOS) und die den sichtbaren Bereich verkleinert (wie unter Android). Lokal nutzt Playwright das installierte Google Chrome, in der CI den mitgelieferten Chromium. Schlägt ein Test fehl, wird nicht deployt.
 
 ## Wortlisten
 
