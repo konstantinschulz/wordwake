@@ -1,0 +1,57 @@
+// Sending the player's reports (words that should not count, wrong chain
+// links …) to the developer, without a GitHub account.
+//
+// Where they go is set when the app is built, in VITE_FEEDBACK_URL: a URL
+// with "{text}" where the reports go, e.g. the pre-filled link of a Google
+// Form (…/viewform?usp=pp_url&entry.123456={text}) or a mailto: link
+// (mailto:…?subject=Wordwake&body={text}). Without it, the phone's share
+// sheet opens, or the text is copied.
+
+import { MODES } from './modes';
+import { REPORT_REASONS, type Report } from './storage';
+
+const TARGET: string | undefined = import.meta.env.VITE_FEEDBACK_URL || undefined;
+
+/** Whether the reports go straight to the developer (or to the share sheet). */
+export const DIRECT = !!TARGET;
+
+/** The reports as plain text, one per line. */
+export function reportText(reports: Report[]): string {
+  const lines = reports.map((r) => {
+    const note = r.note ? ` – ${r.note}` : '';
+    return `• „${r.word}“: ${REPORT_REASONS[r.reason]} (${r.context})${note}`;
+  });
+  return [`Wordwake-Meldungen (${reports.length}):`, ...lines].join('\n');
+}
+
+/** Where a word came up, for a report: "Wortkette · nach Klinke · weiter mit Hammer". */
+export function reportContext(mode: keyof typeof MODES, details: (string | undefined)[]): string {
+  return [MODES[mode].title, ...details].filter(Boolean).join(' · ');
+}
+
+export type SendResult = 'opened' | 'shared' | 'copied' | 'cancelled' | 'failed';
+
+/** Sends the reports by the configured way; 'cancelled' if the player closed the share sheet. */
+export async function sendReports(reports: Report[]): Promise<SendResult> {
+  const text = reportText(reports);
+  if (TARGET) {
+    const url = TARGET.replace('{text}', encodeURIComponent(text));
+    if (url.startsWith('mailto:')) location.href = url;
+    else window.open(url, '_blank', 'noopener');
+    return 'opened';
+  }
+  if (navigator.share) {
+    try {
+      await navigator.share({ title: 'Wordwake-Meldungen', text });
+      return 'shared';
+    } catch (e) {
+      if ((e as Error).name === 'AbortError') return 'cancelled';
+    }
+  }
+  try {
+    await navigator.clipboard.writeText(text);
+    return 'copied';
+  } catch {
+    return 'failed';
+  }
+}

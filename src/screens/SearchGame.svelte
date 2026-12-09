@@ -12,10 +12,12 @@
     seconds: number;
     /** Words the player confirmed in earlier rounds (normalized form -> spelling). */
     ownWords: Record<string, string>;
+    /** Words the player blocked: they do not count. */
+    blocked: Set<string>;
     onFinish: (round: Round) => void;
     onCancel: () => void;
   }
-  let { mode: modeId, seconds, ownWords, onFinish, onCancel }: Props = $props();
+  let { mode: modeId, seconds, ownWords, blocked, onFinish, onCancel }: Props = $props();
 
   // The parent remounts this component for every round, so props are fixed.
   const mode = untrack(() => SEARCH_MODES[modeId]);
@@ -60,6 +62,10 @@
     const key = normalize(text);
     if (entries.some((e) => e.key === key)) {
       feedback = say('info', `„${text}“ hast du schon`);
+      return;
+    }
+    if (blocked.has(key)) {
+      feedback = say('warn', `„${text}“ hast du gesperrt – es zählt nicht`);
       return;
     }
 

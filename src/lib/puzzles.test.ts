@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { find, loadLetter, lookup, suggestions } from './dictionary';
-import { checkChainStep, checkTongueGuess, continuesWell, newChainStart, newTonguePuzzle } from './puzzles';
+import { chainSuggestions, checkChainStep, checkTongueGuess, continuesWell, newChainStart, newTonguePuzzle } from './puzzles';
 
 beforeAll(() => {
   // The app fetches ./words/<letter>.json; here they come straight from disk.
@@ -66,6 +66,17 @@ describe('Wortkette', () => {
     ['Kind', 'Kinderbücher', 'Buch'],
     ['Haus', 'Hauseigentümer', 'Eigentümer'], // not "Eigentum"
     ['Tag', 'Tagesstätte', 'Stätte'], // not "Statt"
+    // Word structure from Wiktionary.
+    ['Haus', 'Hausfriedensbruch', 'Bruch'], // Hausfrieden + s + Bruch
+    ['Haus', 'Haushaltsgeld', 'Geld'], // Haushalt + s + Geld
+    ['Arbeit', 'Arbeitslosengeld', 'Geld'], // Arbeitsloser + Geld, arbeitslos = Arbeit + s + los
+    ['Arbeit', 'Arbeitslosenversicherung', 'Versicherung'],
+    ['Haustür', 'Haustürschlüssel', 'Schlüssel'],
+    ['Spiel', 'Spielplatz', 'Platz'], // from "spielen"
+    ['Feuer', 'Feuerwehrleute', 'Leute'], // base form Feuerwehrmann, but typed "-leute"
+    ['Feuer', 'Feuerwehrmännern', 'Mann'],
+    ['Hand', 'Handwerker', 'Werk'], // derived from Handwerk
+    ['Haus', 'Hausbesitzerin', 'Besitzer'], // derived from Hausbesitzer
   ])('%s → %s → %s', async (link, word, next) => {
     expect(await checkChainStep(word, link)).toMatchObject({ ok: true, word, next });
   });
@@ -85,6 +96,7 @@ describe('Wortkette', () => {
     ['Putzer', 'Putzerleichterung', 'unknown'],
     ['Haus', 'Hauskatzenfutter', 'unknown'],
     ['Tür', 'Türkei', 'unknown'], // a name; the dictionary has none
+    ['Klinke', 'Klinkhammer', 'unknown'], // a surname from the subtitles, no compound
     // Known nouns that are no compound with the link.
     ['Tür', 'Türke', 'compound'],
     ['Tür', 'Türen', 'compound'],
@@ -100,8 +112,51 @@ describe('Wortkette', () => {
     ['Liebe', 'Liebelei', 'compound'], // not Liebe + Lei
     ['Arbeit', 'Arbeitslosigkeit', 'compound'], // arbeitslos + igkeit
     ['Arbeit', 'Arbeitslose', 'compound'], // arbeitslos + e
+    // Word structure from Wiktionary.
+    ['Plan', 'Plantage', 'compound'], // a French loanword, not Plan + Tage
+    ['Hand', 'Handy', 'compound'], // an English loanword
+    ['Buch', 'Buchenwald', 'compound'], // Buche + n + Wald
+    ['Plan', 'Planwagen', 'compound'], // Plane + Wagen
+    ['Klinke', 'Klinkerweg', 'compound'], // Klinker + Weg
+    ['Arbeit', 'Arbeiterbewegung', 'compound'], // Arbeiter + Bewegung
+    ['Zeit', 'Zeitungsartikel', 'compound'], // Zeitung + s + Artikel
+    ['Hand', 'Handelsschiff', 'compound'], // Handel + s + Schiff
+    ['Arbeit', 'Arbeiterschaft', 'compound'], // derived from Arbeiter
+    ['Arbeit', 'Arbeitsloser', 'compound'], // from the adjective arbeitslos
+    ['Kind', 'Kindheitserinnerung', 'compound'], // Kindheit + s + Erinnerung, Kindheit = Kind + heit
   ])('%s → %s wird abgelehnt (%s)', async (link, word, reason) => {
     expect(await checkChainStep(word, link)).toEqual({ ok: false, reason });
+  });
+
+  it('schlägt nach der Runde Fortsetzungen vor', async () => {
+    const list = (await chainSuggestions('Tür', new Set(['türklinke']))).map((e) => e.word);
+    expect(list.length).toBeGreaterThanOrEqual(4);
+    expect(list).not.toContain('Türklinke'); // already in the chain
+    for (const word of list) {
+      expect(await checkChainStep(word, 'Tür')).toMatchObject({ ok: true });
+    }
+    // Only base forms, and nothing the chain would reject (Türke, Türen).
+    expect(list.filter((w) => /^Tür(ke|en)$|en$/.test(w))).toEqual([]);
+  });
+
+  it('kennt keine Nachnamen und Vornamen', async () => {
+    for (const name of ['Merkel', 'Klinkhammer', 'Feldmann', 'Pablo']) {
+      expect(await lookup(name), name).toEqual({ status: 'unknown' });
+    }
+    // Words that are also names stay: der Hausmann, der Wagner (Wagenbauer).
+    for (const word of ['Hausmann', 'Wagner', 'lang', 'Deutschland']) {
+      expect((await lookup(word)).status, word).toBe('word');
+    }
+  });
+
+  it('schlägt keine Wörter vor, die kaum jemand kennt', async () => {
+    // "Mauermann" (selten: Maurer) is a valid move, but no good suggestion.
+    expect(await checkChainStep('Mauermann', 'Mauer')).toMatchObject({ ok: true });
+    const mauer = (await chainSuggestions('Mauer', new Set())).map((e) => e.word);
+    expect(mauer.length).toBeGreaterThanOrEqual(3);
+    expect(mauer).not.toContain('Mauermann');
+    // Rare, but still in use: in the subtitles several times.
+    expect((await chainSuggestions('Klinke', new Set())).map((e) => e.word)).toContain('Klinkenputzer');
   });
 
   it('zählt bestätigte eigene Wörter', async () => {

@@ -91,6 +91,9 @@ export interface FoundWord {
   source: Source;
   tier?: Tier;
   parts?: string[];
+  /** Wortkette: the link the word continued, and the next one it gave (Klinke -> Klinkenputzer -> Putzer). */
+  link?: string;
+  next?: string;
 }
 
 export const TIER_POINTS: Record<Tier, number> = { 1: 1, 2: 2, 3: 3, 4: 3 };

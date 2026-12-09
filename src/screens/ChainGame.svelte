@@ -15,10 +15,12 @@
     seconds: number;
     /** Words the player confirmed in earlier rounds (normalized form -> spelling). */
     ownWords: Record<string, string>;
+    /** Words the player blocked: they do not count and never start a chain. */
+    blocked: Set<string>;
     onFinish: (round: Round) => void;
     onCancel: () => void;
   }
-  let { seconds, ownWords, onFinish, onCancel }: Props = $props();
+  let { seconds, ownWords, blocked, onFinish, onCancel }: Props = $props();
 
   const mode = MODES.chain;
   const clock = untrack(() => new RoundClock(seconds, () => void end()));
@@ -48,7 +50,7 @@
   /** Begins a new chain with a fresh start word. */
   async function restart() {
     link = null;
-    const word = await newChainStart(used);
+    const word = await newChainStart(new Set([...used, ...blocked]));
     used.add(word.toLowerCase());
     links = [...links, { kind: 'start', word }];
     link = word;
@@ -70,6 +72,10 @@
       feedback = say('info', `„${text}“ hattest du schon`);
       return;
     }
+    if (blocked.has(key)) {
+      feedback = say('warn', `„${text}“ hast du gesperrt – es zählt nicht`);
+      return;
+    }
     const result = await checkChainStep(text, link, ownWords);
     if (!result.ok) {
       if (result.reason === 'unknown' && !unknown.some((u) => normalize(u) === key)) unknown.push(text);
@@ -77,7 +83,14 @@
       return;
     }
     used.add(key);
-    const entry: FoundWord = { word: result.word, points: result.points, source: result.source, tier: result.tier };
+    const entry: FoundWord = {
+      word: result.word,
+      points: result.points,
+      source: result.source,
+      tier: result.tier,
+      link,
+      next: result.next,
+    };
     links = [...links, { kind: 'word', found: entry }];
     link = result.next;
     const label = result.tier
@@ -112,6 +125,7 @@
       seconds,
       words: found,
       rejected: unknown,
+      ...(link ? { open: link } : {}),
     });
   }
 </script>

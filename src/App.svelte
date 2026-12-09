@@ -5,7 +5,18 @@
   import ChainGame from './screens/ChainGame.svelte';
   import Result from './screens/Result.svelte';
   import Data from './screens/Data.svelte';
-  import { load, save, best, setOwnWord, type Round, type SavedState } from './lib/storage';
+  import { sendReports, type SendResult } from './lib/feedback';
+  import {
+    best,
+    blockedSet,
+    load,
+    save,
+    setBlockedWord,
+    setOwnWord,
+    type Report,
+    type Round,
+    type SavedState,
+  } from './lib/storage';
   import { isSearchMode, type ModeId } from './lib/modes';
 
   type Screen =
@@ -39,6 +50,27 @@
     if (screen.name === 'result') screen = { ...screen, round };
   }
 
+  /** The player blocked or unblocked a word; `round` is the round without it, if it counted there. */
+  function block(word: string, blocking: boolean, round?: Round) {
+    let next = setBlockedWord(saved, word, blocking);
+    if (round) next = { ...next, rounds: next.rounds.map((r) => (r.id === round.id ? round : r)) };
+    update(next);
+    if (round && screen.name === 'result') screen = { ...screen, round };
+  }
+
+  function report(entry: Report) {
+    update({ ...saved, reports: [...(saved.reports ?? []), entry] });
+  }
+
+  /** Sends the noted reports; they are dropped once they are on their way. */
+  async function send(): Promise<SendResult> {
+    const result = await sendReports(saved.reports ?? []);
+    if (result === 'opened' || result === 'shared' || result === 'copied') update({ ...saved, reports: [] });
+    return result;
+  }
+
+  const blocked = $derived(blockedSet(saved));
+
   function home() {
     screen = { name: 'home' };
   }
@@ -58,15 +90,17 @@
         mode={screen.mode}
         seconds={saved.settings.seconds}
         ownWords={saved.ownWords ?? {}}
+        {blocked}
         onFinish={finish}
         onCancel={home}
       />
     {:else if screen.mode === 'tongue'}
-      <TongueGame seconds={saved.settings.seconds} onFinish={finish} onCancel={home} />
+      <TongueGame seconds={saved.settings.seconds} {blocked} onFinish={finish} onCancel={home} />
     {:else}
       <ChainGame
         seconds={saved.settings.seconds}
         ownWords={saved.ownWords ?? {}}
+        {blocked}
         onFinish={finish}
         onCancel={home}
       />
@@ -76,10 +110,15 @@
   <Result
     round={screen.round}
     previousBest={screen.previousBest}
+    {blocked}
+    reports={saved.reports?.length ?? 0}
     onChange={changeRound}
+    onBlock={block}
+    onReport={report}
+    onSend={send}
     onAgain={() => screen.name === 'result' && play(screen.round.mode)}
     onHome={home}
   />
 {:else}
-  <Data {saved} onChange={update} onBack={home} />
+  <Data {saved} onChange={update} onSend={send} onBack={home} />
 {/if}

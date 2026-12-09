@@ -9,6 +9,18 @@ export interface Entry {
   tier: Tier;
   /** On tools/blocklist.txt: counts when typed, but the app never shows it on its own. */
   hidden?: true;
+  /** Tier 4, but still used: at least twice in the subtitles (Klinkenputzer). */
+  inUse?: true;
+  /** Marked rare, old or regional in Wiktionary (Mauermann: "selten: Maurer"). */
+  rare?: true;
+}
+
+/**
+ * Whether the app may show a word on its own, as a suggestion: not blocked,
+ * and a word people still use (not Mauermann, which only old dictionaries know).
+ */
+export function suggestible(e: Entry): boolean {
+  return !e.hidden && !e.rare && (e.tier <= 3 || !!e.inUse);
 }
 
 export type Lookup =
@@ -23,7 +35,22 @@ interface LetterData {
   attested: Set<string>;
   /** First part of compounds -> "linking element:count,…" (see tools/build_words.py). */
   linking: Record<string, string>;
+  /**
+   * Word structure by Wiktionary, lower-case word -> "first part|head" for a
+   * compound ("haustür" -> "Haus|Tür"), "<base" for a derivation ("handwerker" -> "<Handwerk").
+   */
+  compounds: Record<string, string>;
+  /** Loanwords that only look like compounds (Plantage, Automat), lower case. */
+  loans: Set<string>;
+  /** Inflected form -> base form, for the words above ("hausmännern" -> "hausmann"). */
+  lemmas: Record<string, string>;
 }
+
+/** How Wiktionary describes a word: its base form, and the parts if it is a compound. */
+export type Structure =
+  | { kind: 'compound'; lemma: string; first: string; head: string }
+  | { kind: 'derived'; lemma: string; base: string }
+  | { kind: 'loan'; lemma: string };
 
 export const LETTERS = 'abcdefghijklmnopqrstuvwxyz';
 const FOLD: Record<string, string> = { ä: 'a', ö: 'o', ü: 'u' };
@@ -47,9 +74,20 @@ export function loadLetter(letter: string): Promise<LetterData> {
     p = fetch(`./words/${letter}.json`)
       .then((r) => {
         if (!r.ok) throw new Error(`words/${letter}.json: HTTP ${r.status}`);
-        return r.json() as Promise<{ w: string[]; t: string; h?: number[]; a?: string[]; f?: Record<string, string> }>;
+        return r.json() as Promise<{
+          w: string[];
+          t: string;
+          h?: number[];
+          s?: number[];
+          r?: number[];
+          a?: string[];
+          f?: Record<string, string>;
+          m?: Record<string, string>;
+          e?: string[];
+          l?: Record<string, string>;
+        }>;
       })
-      .then(({ w, t, h = [], a = [], f = {} }) => {
+      .then(({ w, t, h = [], s = [], r = [], a = [], f = {}, m = {}, e = [], l = {} }) => {
         const byLower = new Map<string, Entry>();
         const entries: Entry[] = new Array(w.length);
         for (let i = 0; i < w.length; i++) {
@@ -58,7 +96,9 @@ export function loadLetter(letter: string): Promise<LetterData> {
           byLower.set(w[i].toLowerCase(), entry);
         }
         for (const i of h) entries[i].hidden = true;
-        return { byLower, entries, attested: new Set(a), linking: f };
+        for (const i of s) entries[i].inUse = true;
+        for (const i of r) entries[i].rare = true;
+        return { byLower, entries, attested: new Set(a), linking: f, compounds: m, loans: new Set(e), lemmas: l };
       });
     p.catch(() => loaded.delete(letter)); // allow a retry after a network error
     loaded.set(letter, p);
@@ -123,6 +163,25 @@ export async function startsCompounds(head: string): Promise<boolean> {
   const letter = fileLetter(head);
   if (!LETTERS.includes(letter)) return false;
   return head in (await loadLetter(letter)).linking;
+}
+
+/**
+ * The structure of a lower-case word according to Wiktionary, for the word
+ * itself or its base form: Hausmännern -> Hausmann = Haus + Mann.
+ */
+export async function structure(lower: string): Promise<Structure | undefined> {
+  const letter = fileLetter(lower);
+  if (!LETTERS.includes(letter)) return undefined;
+  const data = await loadLetter(letter);
+  const lemma = data.lemmas[lower] ?? lower;
+  const lemmaData = fileLetter(lemma) === letter ? data : await loadLetter(fileLetter(lemma));
+  const parts = lemmaData.compounds[lemma];
+  if (parts?.startsWith('<')) return { kind: 'derived', lemma, base: parts.slice(1) };
+  if (parts) {
+    const [first, head] = parts.split('|');
+    return { kind: 'compound', lemma, first, head };
+  }
+  return lemmaData.loans.has(lemma) ? { kind: 'loan', lemma } : undefined;
 }
 
 /**

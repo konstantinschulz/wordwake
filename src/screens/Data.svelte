@@ -1,13 +1,38 @@
 <script lang="ts">
+  import { DIRECT, reportText, type SendResult } from '../lib/feedback';
   import { MODES } from '../lib/modes';
-  import { exportFile, importFile, score, setOwnWord, type SavedState } from '../lib/storage';
+  import {
+    exportFile,
+    importFile,
+    REPORT_REASONS,
+    score,
+    setBlockedWord,
+    setOwnWord,
+    type SavedState,
+  } from '../lib/storage';
 
   interface Props {
     saved: SavedState;
     onChange: (state: SavedState) => void;
+    onSend: () => Promise<SendResult>;
     onBack: () => void;
   }
-  let { saved, onChange, onBack }: Props = $props();
+  let { saved, onChange, onSend, onBack }: Props = $props();
+
+  const blockedWords = $derived(Object.values(saved.blockedWords ?? {}).sort((a, b) => a.localeCompare(b, 'de')));
+  const reports = $derived(saved.reports ?? []);
+  let reportMessage = $state('');
+
+  async function send() {
+    const result = await onSend();
+    reportMessage = {
+      opened: 'Danke! Bitte schick das Formular noch ab.',
+      shared: 'Danke fürs Melden!',
+      copied: 'Text kopiert – schick ihn an die Entwickler.',
+      cancelled: '',
+      failed: 'Das hat nicht geklappt.',
+    }[result];
+  }
 
   let message = $state('');
   let fileInput: HTMLInputElement;
@@ -112,6 +137,54 @@
   </section>
 
   <section>
+    <h2>Gesperrte Wörter</h2>
+    {#if blockedWords.length === 0}
+      <p class="muted">
+        Noch keine. Zeigt oder akzeptiert die App ein Wort, das für dich nicht gelten soll, tippe es nach der Runde an und
+        wähle „Soll ab jetzt nicht mehr gelten“.
+      </p>
+    {:else}
+      <p class="muted">Diese Wörter zählen für dich nicht und werden dir nicht vorgeschlagen.</p>
+      <ul class="chips">
+        {#each blockedWords as word (word)}
+          <li class="chip">
+            {word}
+            <button
+              class="remove"
+              aria-label="{word} wieder zählen lassen"
+              onclick={() => onChange(setBlockedWord(saved, word, false))}>✕</button
+            >
+          </li>
+        {/each}
+      </ul>
+    {/if}
+  </section>
+
+  <section>
+    <h2>Meldungen</h2>
+    {#if reports.length === 0}
+      <p class="muted">
+        Sollte ein Wort für alle anders behandelt werden, etwa weil es gar kein Wort ist oder eine Kette falsch weitergeht,
+        tippe es nach der Runde an und wähle „Melden“. Gesammelte Meldungen schickst du hier gebündelt ab.
+      </p>
+    {:else}
+      <ul class="reports">
+        {#each reports as r (r.date + r.word)}
+          <li><strong>{r.word}</strong> · {REPORT_REASONS[r.reason]} <span class="muted">({r.context})</span>{r.note ? ` – ${r.note}` : ''}</li>
+        {/each}
+      </ul>
+      <div class="row">
+        <button class="btn ghost" onclick={send}>{DIRECT ? 'Senden' : 'Teilen'}</button>
+        <button class="btn ghost" onclick={() => onChange({ ...saved, reports: [] })}>Verwerfen</button>
+      </div>
+      {#if !DIRECT}
+        <p class="muted small">Teilen öffnet z. B. Mail oder Messenger mit dem Text: {reportText(reports).split('\n')[0]}</p>
+      {/if}
+    {/if}
+    {#if reportMessage}<p class="message" role="status">{reportMessage}</p>{/if}
+  </section>
+
+  <section>
     <h2>Verlauf</h2>
     {#if recent.length === 0}
       <p class="muted">Noch keine Runden gespielt.</p>
@@ -143,6 +216,7 @@
     <p>
       Wörterbuch: <a href="https://github.com/enz/german-wordlist">german-wordlist</a> (CC0). Worthäufigkeiten:
       <a href="https://github.com/hermitdave/FrequencyWords">FrequencyWords</a> von Hermit Dave, auf Grundlage von OpenSubtitles
+      (CC BY-SA 4.0). Aufbau zusammengesetzter Wörter: <a href="https://de.wiktionary.org/">Wiktionary</a>
       (CC BY-SA 4.0). Die daraus erzeugten Wortdateien stehen unter CC BY-SA 4.0.
     </p>
   </section>
@@ -186,6 +260,16 @@
     font-size: 0.7rem;
     color: var(--mist);
     padding: 0 0 0 4px;
+  }
+
+  .reports {
+    margin: 0 0 8px;
+    padding-left: 1.1em;
+    line-height: 1.45;
+  }
+
+  .small {
+    font-size: 0.85rem;
   }
 
   .history {

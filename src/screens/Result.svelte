@@ -1,17 +1,29 @@
 <script lang="ts">
   import { suggestions, normalize, type Entry, type Tier } from '../lib/dictionary';
   import { isSearchMode, MODES, MANUAL_POINTS, TIER_LABEL } from '../lib/modes';
-  import { score, type Round } from '../lib/storage';
+  import WordSheet from '../components/WordSheet.svelte';
+  import { DIRECT, reportContext, type SendResult } from '../lib/feedback';
+  import { chainSuggestions } from '../lib/puzzles';
+  import { score, type ReportReason, type Report, type Round } from '../lib/storage';
 
   interface Props {
     round: Round;
     previousBest: number;
     /** The round changed because `word` was confirmed (`add`) or retracted. */
     onChange: (round: Round, word: string, add: boolean) => void;
+    /** Words the player blocked (normalized). */
+    blocked: Set<string>;
+    /** How many reports are noted and not sent yet. */
+    reports: number;
+    /** `word` was blocked or unblocked; `round` is the round without it, if it counted. */
+    onBlock: (word: string, block: boolean, round?: Round) => void;
+    onReport: (report: Report) => void;
+    onSend: () => Promise<SendResult>;
     onAgain: () => void;
     onHome: () => void;
   }
-  let { round, previousBest, onChange, onAgain, onHome }: Props = $props();
+  let { round, previousBest, onChange, blocked, reports, onBlock, onReport, onSend, onAgain, onHome }: Props =
+    $props();
 
   const mode = $derived(MODES[round.mode]);
   const total = $derived(score(round));
@@ -32,13 +44,62 @@
   // "Wieder wach?": for Zungenspitze the words not guessed, for the search
   // modes familiar words that would have fitted.
   let suggested: Entry[] = $state([]);
+  // Wortkette: how the last link could have continued.
+  let continuations: Entry[] | null = $state(null);
   $effect(() => {
-    if (!isSearchMode(round.mode)) return;
     const exclude = new Set(round.words.map((w) => normalize(w.word)));
+    if (round.mode === 'chain' && round.open) {
+      chainSuggestions(round.open, exclude)
+        .then((list) => (continuations = list))
+        .catch(() => (continuations = []));
+    }
+    if (!isSearchMode(round.mode)) return;
     suggestions(round.prompt, exclude)
       .then((list) => (suggested = list))
       .catch(() => (suggested = []));
   });
+
+  // Tapping a word opens a sheet to block or report it.
+  let sheet: { word: string; context: string } | null = $state(null);
+  let sendMessage = $state('');
+
+  const visible = (word: string) => !blocked.has(normalize(word));
+
+  function open(word: string, details: (string | undefined)[]) {
+    // Wortkette names its links in the details; the other modes their prompt ("B…").
+    const prompt = round.mode === 'chain' ? undefined : mode.display(round.prompt) || undefined;
+    sheet = { word, context: reportContext(round.mode, [prompt, ...details]) };
+  }
+
+  function block(blocking: boolean) {
+    if (!sheet) return;
+    const key = normalize(sheet.word);
+    const counted = round.words.some((w) => normalize(w.word) === key);
+    onBlock(
+      sheet.word,
+      blocking,
+      blocking && counted ? { ...round, words: round.words.filter((w) => normalize(w.word) !== key) } : undefined,
+    );
+    sheet = null;
+  }
+
+  function report(reason: ReportReason, note: string) {
+    if (!sheet) return;
+    onReport({ word: sheet.word, reason, context: sheet.context, date: new Date().toISOString(), ...(note ? { note } : {}) });
+    sheet = null;
+    sendMessage = '';
+  }
+
+  async function send() {
+    const result = await onSend();
+    sendMessage = {
+      opened: 'Danke! Bitte schick das Formular noch ab.',
+      shared: 'Danke fürs Melden!',
+      copied: 'Text kopiert – schick ihn an die Entwickler.',
+      cancelled: '',
+      failed: 'Das hat nicht geklappt.',
+    }[result];
+  }
 
   /** Wortkette: words confirmed here (saved for future chains, not added to this one). */
   let confirmed: string[] = $state([]);
@@ -101,12 +162,20 @@
       <h2>{wordsHeading}</h2>
       <ul class="chips" class:chain={round.mode === 'chain'}>
         {#each round.words as w, i (w.word)}
-          <li class="chip tier-{w.tier ?? 2}" class:manual={w.source === 'manual'}>
-            {w.word}<small>+{w.points}</small>
-            {#if w.source === 'manual'}
+          {#if w.source === 'manual'}
+            <li class="chip manual">
+              {w.word}<small>+{w.points}</small>
               <button class="undo" aria-label="{w.word} nicht mehr zählen" onclick={() => retract(i)}>✕</button>
-            {/if}
-          </li>
+            </li>
+          {:else}
+            <li>
+              <button
+                class="chip tier-{w.tier ?? 2}"
+                onclick={() => open(w.word, [w.link && `nach ${w.link}`, w.next && `weiter mit ${w.next}`])}
+                >{w.word}<small>+{w.points}</small></button
+              >
+            </li>
+          {/if}
         {/each}
       </ul>
     </section>
@@ -142,20 +211,54 @@
       <h2>Wieder wach?</h2>
       <p class="muted small">Diese Wörter hast du nicht erraten:</p>
       <ul class="chips">
-        {#each round.missed as word (word)}
-          <li class="chip">{word}</li>
+        {#each round.missed.filter(visible) as word (word)}
+          <li><button class="chip" onclick={() => open(word, ['Rätselwort'])}>{word}</button></li>
         {/each}
       </ul>
+    </section>
+  {:else if continuations}
+    <section data-testid="continuations">
+      <h2>Wieder wach?</h2>
+      {#if continuations.length > 0}
+        <p class="muted small">So hätte es nach <strong class="open">{round.open}…</strong> weitergehen können:</p>
+        <ul class="chips">
+          {#each continuations.filter((m) => visible(m.word)) as m (m.word)}
+            <li>
+              <button class="chip tier-{m.tier}" onclick={() => open(m.word, [`Vorschlag nach ${round.open}`])}
+                >{m.word}</button
+              >
+            </li>
+          {/each}
+        </ul>
+      {:else}
+        <p class="muted small">
+          Nach <strong class="open">{round.open}…</strong> wäre auch uns nichts eingefallen – eine echte Sackgasse.
+        </p>
+      {/if}
     </section>
   {:else if suggested.length > 0}
     <section>
       <h2>Wieder wach?</h2>
       <p class="muted small">Diese Wörter hättest du auch finden können:</p>
       <ul class="chips">
-        {#each suggested as m (m.word)}
-          <li class="chip tier-{m.tier}">{m.word}</li>
+        {#each suggested.filter((m) => visible(m.word)) as m (m.word)}
+          <li><button class="chip tier-{m.tier}" onclick={() => open(m.word, ['Vorschlag'])}>{m.word}</button></li>
         {/each}
       </ul>
+    </section>
+  {/if}
+
+  {#if round.words.length > 0 || continuations?.length || suggested.length || round.missed?.length}
+    <p class="muted small tip">Ein Wort stimmt nicht? Tippe es an, um es für dich zu sperren oder zu melden.</p>
+  {/if}
+
+  {#if reports > 0 || sendMessage}
+    <section class="card reports" role="status">
+      {#if reports > 0}
+        <p>{reports === 1 ? '1 Meldung' : `${reports} Meldungen`} vorgemerkt.</p>
+        <button class="btn ghost" onclick={send}>{DIRECT ? 'Jetzt senden' : 'Jetzt teilen'}</button>
+      {/if}
+      {#if sendMessage}<p class="sent">{sendMessage}</p>{/if}
     </section>
   {/if}
 
@@ -165,7 +268,46 @@
   </div>
 </main>
 
+{#if sheet}
+  <WordSheet
+    word={sheet.word}
+    context={sheet.context}
+    blocked={blocked.has(normalize(sheet.word))}
+    chain={round.mode === 'chain'}
+    onBlock={block}
+    onReport={report}
+    onClose={() => (sheet = null)}
+  />
+{/if}
+
 <style>
+  .tip {
+    text-align: center;
+    margin: -10px 0 0;
+  }
+
+  .reports {
+    padding: 14px 16px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+
+  .reports p {
+    margin: 0;
+  }
+
+  .reports .sent {
+    flex-basis: 100%;
+    color: var(--ok);
+  }
+
+  button.chip {
+    cursor: pointer;
+  }
+
   main {
     flex: 1;
     display: flex;
@@ -220,6 +362,11 @@
   .small {
     font-size: 0.9rem;
     margin: -4px 0 10px;
+  }
+
+  .open {
+    font-family: var(--serif);
+    color: var(--sun);
   }
 
   .chip.unknown {

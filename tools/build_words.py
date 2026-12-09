@@ -5,6 +5,9 @@ Sources (downloaded on demand into tools/.cache/, pinned to fixed commits and
 checked against SHA-256 sums, so every build produces the same word files):
   * enz/german-wordlist (CC0): which words are valid, with correct capitalisation.
   * hermitdave/FrequencyWords, de_full 2018 (CC BY-SA 4.0): how common a word is.
+Plus the German Wiktionary (CC BY-SA 4.0) for how words are built
+(tools/wiktionary.py): always the newest finished dump, checked against the
+SHA-1 Wikimedia lists for it; see wiktionary_dump().
 
 public/words/ is not tracked in git: `npm run build` runs this script first.
 To update a source, change its commit and checksum below.
@@ -14,7 +17,10 @@ Output: public/words/<letter>.json for a..z, each
 where t[i] is the rarity tier of w[i]:
   1 = everyday, 2 = common, 3 = uncommon, 4 = rare / not in the frequency list,
 h lists the indices of words on tools/blocklist.txt (valid when typed, but
-never shown by the app on its own), and a lists attested compounds: lower-case
+never shown by the app on its own), s the tier-4 words that the subtitles
+still use (at least twice: Klinkenputzer, not Mauermann), r the words
+Wiktionary marks as rare, old or regional ("selten: Maurer"); the app only
+suggests words that are neither unused nor marked. a lists attested compounds: lower-case
 words that are not in the word list but occur at least twice in the subtitle
 corpus and split into known words (putzerfisch, sockenschublade). The app
 accepts a compound missing from the word list only if it is attested, so
@@ -22,14 +28,17 @@ made-up ones like "planstatt" do not count. f maps the first part of
 compounds to how often each linking element follows it in the word list
 ("kind": "er:336,es:33,s:26,:25" for Kinder|arzt, Kindes|wohl, Kinds|kopf,
 Kind|bett), so the word chain can pick the usual reading: Kinder|stube, not
-Kind + "erstube".
+Kind + "erstube". m, e and l hold the word structure from Wiktionary: see
+word_structure().
 Words starting with Ä/Ö/Ü are filed under A/O/U.
 
-Usage: python3 tools/build_words.py [--if-missing]
-  --if-missing  do nothing if public/words/ is already complete (used by `npm run dev`)
+Usage: python3 tools/build_words.py [--if-missing | --newest-dump]
+  --if-missing   do nothing if public/words/ is already complete (used by `npm run dev`)
+  --newest-dump  print the date of the newest finished Wiktionary dump (used by CI for its cache key)
 """
 
 import hashlib
+import os
 import json
 import math
 import re
@@ -37,6 +46,8 @@ import sys
 import urllib.request
 from collections import Counter, defaultdict
 from pathlib import Path
+
+from wiktionary import morphology
 
 ROOT = Path(__file__).resolve().parent.parent
 CACHE = ROOT / "tools" / ".cache"
@@ -48,6 +59,10 @@ WORDS = (
     "1071d87d9535b57b80ec076c699f2578a28ee9dc/words",
     "20095928ca70974fb5d86e44f10181cee16e2831b0d4b1a4ddd12c261aebc5e9",
 )
+DUMPS = "https://dumps.wikimedia.org/dewiktionary/"
+# Wikimedia refuses requests with Python's default User-Agent.
+USER_AGENT = "WordwakeWordBuild/1.0 (word list build script; python-urllib)"
+DUMP_NAME = re.compile(r"^dewiktionary-(\d{8})-pages-articles\.xml\.bz2$")
 FREQ = (
     "https://raw.githubusercontent.com/hermitdave/FrequencyWords/"
     "525f9b560de45753a5ea01069454e72e9aa541c6/content/2018/de/de_full.txt",
@@ -68,14 +83,78 @@ def fetch(source: tuple[str, str], name: str) -> Path:
     path = CACHE / name
     if not path.exists() or sha256(path) != checksum:
         print(f"downloading {url}")
-        urllib.request.urlretrieve(url, path)
+        try:
+            urllib.request.urlretrieve(url, path)
+        except OSError as error:
+            raise SystemExit(f"download failed for {url}: {error} (update the source in {__file__})")
         if sha256(path) != checksum:
             path.unlink()
             raise SystemExit(f"checksum mismatch for {url}")
     return path
 
 
-def zipf_tiers(freq_path: Path) -> dict[str, int]:
+def wiktionary_dump() -> Path:
+    """The newest complete German Wiktionary dump, downloaded into tools/.cache/.
+
+    Wikimedia publishes a new dump twice a month and keeps them for about a
+    year, so the build follows the newest finished one and checks it against
+    the SHA-1 that Wikimedia lists for it. WIKTIONARY_DUMP=20261201 pins a
+    date. Without network access, the newest dump already in the cache is used.
+    """
+    CACHE.mkdir(parents=True, exist_ok=True)
+    cached = sorted(p for p in CACHE.iterdir() if DUMP_NAME.match(p.name))
+    try:
+        url, sha1 = _newest_dump(os.environ.get("WIKTIONARY_DUMP"))
+    except OSError as error:
+        if cached:
+            print(f"Wiktionary dumps not reachable ({error}), using {cached[-1].name}")
+            return cached[-1]
+        raise SystemExit(f"no Wiktionary dump: {DUMPS} not reachable ({error})")
+    path = CACHE / url.rsplit("/", 1)[1]
+    if not path.exists():
+        print(f"downloading {url}")
+        part = path.with_name(path.name + ".part")
+        digest = hashlib.sha1()
+        with _open(url, timeout=120) as response, part.open("wb") as f:
+            for block in iter(lambda: response.read(1 << 20), b""):
+                digest.update(block)
+                f.write(block)
+        if digest.hexdigest() != sha1:
+            part.unlink()
+            raise SystemExit(f"checksum mismatch for {url}")
+        part.rename(path)
+    # Older dumps and their extracts are no longer needed.
+    for old in CACHE.iterdir():
+        if old.name.startswith("dewiktionary-") and not old.name.startswith(path.name):
+            old.unlink()
+    return path
+
+
+def _open(url: str, timeout: int = 30):
+    return urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": USER_AGENT}), timeout=timeout)
+
+
+def _newest_dump(pinned: str | None) -> tuple[str, str]:
+    """URL and SHA-1 of the newest dump whose pages-articles file is done."""
+    with _open(DUMPS) as response:
+        dates = sorted(set(re.findall(r'href="(\d{8})/"', response.read().decode())), reverse=True)
+    for date in [pinned] if pinned else dates:
+        try:
+            with _open(f"{DUMPS}{date}/dumpstatus.json") as response:
+                job = json.load(response)["jobs"]["articlesdump"]
+        except (OSError, KeyError, ValueError):
+            continue
+        if job.get("status") != "done":
+            continue  # still running
+        name = f"dewiktionary-{date}-pages-articles.xml.bz2"
+        if name in job.get("files", {}):
+            info = job["files"][name]
+            return f"https://dumps.wikimedia.org{info['url']}", info["sha1"]
+    raise SystemExit(f"no finished Wiktionary dump found at {DUMPS}" + (f" for {pinned}" if pinned else ""))
+
+
+def zipf_tiers(freq_path: Path) -> tuple[dict[str, int], set[str]]:
+    """Rarity tier per word, and the words seen at least twice in the subtitles."""
     counts: dict[str, int] = {}
     total = 0
     with freq_path.open(encoding="utf-8") as f:
@@ -97,7 +176,7 @@ def zipf_tiers(freq_path: Path) -> dict[str, int]:
         elif zipf >= 2.0:
             tiers[word] = 3
         # rarer than that: tier 4, same as not listed
-    return tiers
+    return tiers, {word for word, n in counts.items() if n >= 2}
 
 
 def load_blocklist() -> tuple[set[str], tuple[str, ...]]:
@@ -118,13 +197,34 @@ LINKS = ["", "s", "n", "en", "es", "e", "er"]
 ATTESTED = re.compile(r"^[a-zäöüß]{6,}$")
 
 
-def attested_compounds(words_path: Path, freq_path: Path) -> list[str]:
+def attested_compounds(
+    words_path: Path, freq_path: Path, tiers: dict[str, int], profiles: dict[str, Counter], names: set[str]
+) -> list[str]:
     """Compounds from the subtitle corpus (seen at least twice) that the word
-    list lacks but that split into a known word + a known noun."""
+    list lacks but that split into a first part + a known noun. The first part
+    is a noun in a usual form (Putzer|fisch, Socke|n|schublade, Sprach|kurs)
+    or the stem of a common verb (Putz|lappen); names from films do not pass
+    (Klinkhammer: "Klink-" is no usual form of Klinke, klinken is rare)."""
     with words_path.open(encoding="utf-8") as f:
         source = [line.strip() for line in f if line.strip()]
     known = {w.lower() for w in source}
-    nouns = {w.lower() for w in source if w[0].isupper()}
+    nouns = {w.lower() for w in source if w[0].isupper() and w not in names}
+    # Adjectives (solar|aktien: solares, solarem) and stems of common verbs
+    # (putz|lappen from putzen, liefer|kosten from liefern), but not any word
+    # form: "klink" is common in the subtitles only as Colonel Klink.
+    adjectives = {w for w in known if w[0].islower() and w + "es" in known and w + "em" in known}
+    stems = {
+        w[:-2] if w.endswith("en") else w[:-1]
+        for w in known
+        if w[0].islower() and w.endswith(("en", "ern", "eln")) and tiers.get(w, 4) <= 2
+    }
+
+    def first_part(head: str, link: str) -> bool:
+        if head in nouns or (not link and (head in stems or head in adjectives)):
+            return True
+        # Without the final -e, only where that is usual: Sprach|kurs, Hilf|s|mittel.
+        return head + "e" in nouns and link in ("", "s") and profiles.get(head, Counter())[link] >= 5
+
     out = []
     with freq_path.open(encoding="utf-8") as f:
         for line in f:
@@ -132,22 +232,32 @@ def attested_compounds(words_path: Path, freq_path: Path) -> list[str]:
             if len(parts) != 2 or int(parts[1]) < 2:
                 continue
             word = parts[0]
-            if not ATTESTED.match(word) or word in known:
+            if not ATTESTED.match(word) or word in known or word.capitalize() in names:
                 continue
-            if any(splits(word, i, known, nouns) for i in range(3, len(word) - 2)):
+            if word.endswith(NAME_ENDINGS):
+                continue
+            if any(splits(word, i, nouns, first_part, tiers) for i in range(3, len(word) - 2)):
                 out.append(word)
     return out
 
 
-def splits(word: str, i: int, known: set[str], nouns: set[str]) -> bool:
-    if word[i:] not in nouns:
+# Endings of surnames and places (Feldmann, Graunberg, Goldstein): words with
+# them that only the subtitles know are names of characters, not compounds.
+NAME_ENDINGS = ("mann", "man", "berg", "burg", "stein", "dorf", "hausen", "ton", "son")
+
+
+def splits(word: str, i: int, nouns: set[str], first_part, tiers: dict[str, int]) -> bool:
+    """Whether word[i:] is a noun (of three letters only if everyday: Tisch|uhr)
+    and word[:i] a first part."""
+    tail = word[i:]
+    if tail not in nouns or (len(tail) < 4 and tiers.get(tail, 4) > 1):
         return False
     front = word[:i]
     for link in LINKS:
         if link and not front.endswith(link):
             continue
         head = front[: len(front) - len(link)]
-        if len(head) >= 3 and head in known:
+        if len(head) >= 3 and first_part(head, link):
             return True
     return False
 
@@ -193,22 +303,62 @@ def linking_profiles(words_path: Path) -> dict[str, Counter]:
     return counts
 
 
+def word_structure(words_path: Path, dump: Path) -> dict[str, dict[str, object]]:
+    """Wiktionary's word structure for the words in the word list, by file letter:
+    m = compound -> "first part|head" or derivation -> "<base", e = loanwords that are no compounds,
+    l = inflected form -> its compound or loanword (Hausmännern -> hausmann)."""
+    with words_path.open(encoding="utf-8") as f:
+        known = {line.strip().lower() for line in f if line.strip()}
+    data = morphology(dump)
+    letter = lambda w: FOLD.get(w[0], w[0])
+    out: dict = {"m": defaultdict(dict), "e": defaultdict(list), "l": defaultdict(dict)}
+    # Words Wiktionary marks as rare, old or regional, with all their forms.
+    rare = set(data["rare"])
+    out["r"] = {form for form, lemma in data["forms"].items() if lemma in rare} | rare
+    # Only names, with their genitive (Merkels), as spelled; not words that are
+    # also names (Wagner: the noun's forms come from its own noun section).
+    names = set(data["names"]) | {n + "s" for n in data["names"]}
+    out["names"] = {n for n in names if n.lower() not in data["forms"] and n.lower() not in data["compounds"]}
+    for lemma, (first, head) in sorted(data["compounds"].items()):
+        if lemma in known:
+            out["m"][letter(lemma)][lemma] = f"{first}|{head}"
+    # A derivation is stored like a compound, with "<" for "formed from": "<Handwerk".
+    for lemma, base in sorted(data["derived"].items()):
+        # Not a nominalised verb pointing to itself (das Abbiegen <- abbiegen).
+        if lemma in known and base.lower() != lemma:
+            out["m"][letter(lemma)][lemma] = f"<{base}"
+    loans = {lemma for lemma in data["loans"] if lemma in known}
+    for lemma in sorted(loans):
+        out["e"][letter(lemma)].append(lemma)
+    for form, lemma in sorted(data["forms"].items()):
+        if form in known and form != lemma and (lemma in loans or lemma in out["m"][letter(lemma)]):
+            out["l"][letter(form)][form] = lemma
+    return out
+
+
 def main() -> None:
+    if "--newest-dump" in sys.argv[1:]:
+        url, _ = _newest_dump(os.environ.get("WIKTIONARY_DUMP"))
+        print(DUMP_NAME.match(url.rsplit("/", 1)[1]).group(1))
+        return
     if "--if-missing" in sys.argv[1:] and all(
         (OUT / f"{c}.json").exists() for c in "abcdefghijklmnopqrstuvwxyz"
     ):
         return
     words_path = fetch(WORDS, "german-wordlist.txt")
     freq_path = fetch(FREQ, "de_full.txt")
-    tiers = zipf_tiers(freq_path)
+    tiers, in_subtitles = zipf_tiers(freq_path)
     blocked_exact, blocked_prefixes = load_blocklist()
+    structure = word_structure(words_path, wiktionary_dump())
+    names = structure["names"]
+    raw_profiles = linking_profiles(words_path)
     profiles: dict[str, dict[str, str]] = defaultdict(dict)
-    for head, counter in linking_profiles(words_path).items():
+    for head, counter in raw_profiles.items():
         common = [(link, n) for link, n in counter.most_common() if n >= 2]
         if common:
             profiles[FOLD.get(head[0], head[0])][head] = ",".join(f"{link}:{n}" for link, n in common)
     attested: dict[str, list[str]] = defaultdict(list)
-    for word in attested_compounds(words_path, freq_path):
+    for word in attested_compounds(words_path, freq_path, tiers, raw_profiles, names):
         attested[FOLD.get(word[0], word[0])].append(word)
 
     buckets: dict[str, dict[str, int]] = defaultdict(dict)
@@ -219,7 +369,8 @@ def main() -> None:
                 continue
             key = word.lower()
             first = FOLD.get(key[0], key[0])
-            if first == "ß":
+            # Names are no words for these games: Merkel, Pablo.
+            if first == "ß" or word in names:
                 continue
             buckets[first].setdefault(word, tiers.get(key, 4))
 
@@ -228,7 +379,7 @@ def main() -> None:
         # Keep one spelling per lower-case form ("Essen"/"essen"): the capitalised
         # one, which sorts first among equal lower-case keys.
         seen = set()
-        words, tier_str, hidden = [], [], []
+        words, tier_str, hidden, in_use, rare = [], [], [], [], []
         for word in sorted(buckets[letter], key=lambda w: (w.lower(), w)):
             key = word.lower()
             if key in seen:
@@ -236,14 +387,25 @@ def main() -> None:
             seen.add(key)
             if key in blocked_exact or key.startswith(blocked_prefixes):
                 hidden.append(len(words))
+            if buckets[letter][word] == 4 and key in in_subtitles:
+                in_use.append(len(words))
+            # Only for rare words: a common one is a fine suggestion even if one of its
+            # meanings is marked (Herde, Willen).
+            if buckets[letter][word] == 4 and key in structure["r"]:
+                rare.append(len(words))
             words.append(word)
             tier_str.append(str(buckets[letter][word]))
         data = {
             "w": words,
             "t": "".join(tier_str),
             "h": hidden,
+            "s": in_use,
+            "r": rare,
             "a": sorted(attested[letter]),
             "f": dict(sorted(profiles[letter].items())),
+            "m": structure["m"][letter],
+            "e": structure["e"][letter],
+            "l": structure["l"][letter],
         }
         (OUT / f"{letter}.json").write_text(
             json.dumps(data, ensure_ascii=False, separators=(",", ":")),
@@ -252,7 +414,7 @@ def main() -> None:
         hist = {t: tier_str.count(t) for t in "1234"}
         print(
             f"{letter}: {len(words):6d} words  tiers {hist}  hidden {len(hidden)}"
-            f"  attested {len(attested[letter])}"
+            f"  attested {len(attested[letter])}  compounds {len(structure['m'][letter])}"
         )
 
 

@@ -12,10 +12,12 @@
 
   interface Props {
     seconds: number;
+    /** Words the player blocked: never a puzzle. */
+    blocked: Set<string>;
     onFinish: (round: Round) => void;
     onCancel: () => void;
   }
-  let { seconds, onFinish, onCancel }: Props = $props();
+  let { seconds, blocked, onFinish, onCancel }: Props = $props();
 
   const mode = MODES.tongue;
   const clock = untrack(() => new RoundClock(seconds, end));
@@ -26,7 +28,8 @@
   let missed: string[] = $state([]);
   let feedback: Feedback | null = $state(null);
 
-  const used = new Set<string>();
+  // Words already shown this round, and blocked ones: neither comes up again.
+  const used = untrack(() => new Set<string>(blocked));
   let puzzleStart = 0;
   let upcoming = newTonguePuzzle(used);
   let ticker: ReturnType<typeof setInterval> | undefined;

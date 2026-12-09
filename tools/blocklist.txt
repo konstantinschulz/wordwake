@@ -82,6 +82,10 @@ schwuchtel*
 untermensch*
 zigeuner*
 
+# NS-Vokabular
+endlösung*
+endsieg*
+
 # Englisch, über die Untertitel-Häufigkeiten hereingekommen
 bunny
 internal

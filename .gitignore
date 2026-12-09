@@ -5,3 +5,5 @@ tools/.cache/
 public/words/
 test-results/
 playwright-report/
+__pycache__/
+*.local

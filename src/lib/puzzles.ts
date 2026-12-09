@@ -12,6 +12,8 @@ import {
   normalize,
   splitCompound,
   startsCompounds,
+  structure,
+  suggestible,
   type Entry,
   type Tier,
 } from './dictionary';
@@ -165,6 +167,43 @@ export async function newChainStart(exclude: Set<string>): Promise<string> {
   return 'Haus';
 }
 
+/**
+ * Familiar nouns that would have continued the chain after `link`, the most
+ * common first: the solution shown after a round (Tür -> Türklinke, Türrahmen …).
+ * Only base forms (Türklinke, not Türklinken), and every one passes the same
+ * check as a typed word. Rare words that are still in use and compounds from
+ * the subtitles come last, for links that few words continue (Putzer ->
+ * Putzerfisch); words only old dictionaries know are left out (Mauer ->
+ * Mauermann, "selten: Maurer").
+ */
+export async function chainSuggestions(link: string, exclude: Set<string>, count = 6): Promise<Entry[]> {
+  const lower = link.toLowerCase();
+  const heads = linkForms(link).map((f) => f.head);
+  const { entries, byLower, attested } = await loadLetter(fileLetter(lower));
+  const fits = (l: string) => l.length >= lower.length + 3 && !exclude.has(l) && heads.some((h) => l.startsWith(h));
+  const fromSubtitles: Entry[] = [...attested]
+    .filter(fits)
+    .map((l) => ({ word: l[0].toUpperCase() + l.slice(1), tier: 4 as Tier }));
+  const candidates = entries
+    .filter((e) => {
+      const l = e.word.toLowerCase();
+      return (
+        suggestible(e) &&
+        isNoun(e.word) &&
+        fits(l) &&
+        isBaseForm(e.word, byLower)
+      );
+    })
+    .concat(fromSubtitles)
+    .sort((a, b) => a.tier - b.tier || a.word.length - b.word.length);
+  const out: Entry[] = [];
+  for (const c of candidates.slice(0, 200)) {
+    if ((await checkChainStep(c.word, link)).ok) out.push(c);
+    if (out.length >= count) break;
+  }
+  return out;
+}
+
 const continuesCache = new Map<string, Promise<boolean>>();
 
 /**
@@ -221,13 +260,15 @@ function umlaut(lower: string): string | null {
  * The forms in which `link` can appear at the start of a compound, each with
  * the linking elements that may follow it:
  *   Sprache|n|vielfalt   the word itself, with any linking element
- *   Sprach|test          without its final -e (Schul|bus, Hilf|s|mittel)
+ *   Sprach|test          without its final -e, alone or with -s (Schul|bus, Hilf|s|mittel)
  *   Büch|er|regal        plural umlaut, only with -e or -er (Händ|e|druck)
  */
-function linkForms(link: string): { head: string; elements: string[] }[] {
+function linkForms(link: string): { head: string; elements: string[]; dropped?: true }[] {
   const lower = link.toLowerCase();
-  const forms = [{ head: lower, elements: LINKS }];
-  if (lower.endsWith('e') && lower.length >= 4) forms.push({ head: lower.slice(0, -1), elements: LINKS });
+  const forms: { head: string; elements: string[]; dropped?: true }[] = [{ head: lower, elements: LINKS }];
+  // Without the final -e only as is or with -s: Sprach|test, Hilf|s|mittel
+  // (not Klink|er|weg: that is Klinker + Weg).
+  if (lower.endsWith('e') && lower.length >= 4) forms.push({ head: lower.slice(0, -1), elements: ['', 's'], dropped: true });
   const plural = umlaut(lower);
   if (plural && plural !== lower) forms.push({ head: plural, elements: ['e', 'er'] });
   return forms;
@@ -261,6 +302,12 @@ export async function checkChainStep(
   // Zeit|stempel or Zeit|s|tempel. Keep the reading whose linking element is
   // the usual one for this first part in the word list (Kinder-, Zeit-,
   // Arbeits-); between equally usual ones, the more familiar next link.
+  // Wiktionary knows the structure of most compounds: Kind|er|stube,
+  // Haus|friedens|bruch. Without it, the word is read from the word list.
+  const known = await chainByStructure(lower, link.toLowerCase(), forms);
+  if (known === 'none') return { ok: false, reason: 'compound' };
+  if (known) return accepted(lower, known.word, whole, own);
+
   // Inflected words are read in their base form, so the ending is not taken
   // for a part of the word: Automaten -> Automat (not Auto|maten),
   // Kindern -> Kinder (not Kind|ern).
@@ -268,13 +315,16 @@ export async function checkChainStep(
   if (await isDerivation(lower)) return { ok: false, reason: 'compound' };
   const parsed = forms.some((f) => base.startsWith(f.head)) ? base : lower;
   let best: { next: Entry; usual: number } | undefined;
-  for (const { head, elements } of forms) {
+  for (const { head, elements, dropped } of forms) {
     if (!parsed.startsWith(head)) continue;
     const rest = parsed.slice(head.length);
     for (const element of elements) {
       if (!rest.startsWith(element)) continue;
       const tail = rest.slice(element.length);
       if (tail.length < 3) continue;
+      // Without its -e only where the word list shows that habit: Sprach|test
+      // (514 times), Hilf|s|mittel (138), but not Klink|hammer (2: a surname).
+      if (dropped && (await linkingCount(head, element)) < 5) continue;
       const next = await nextLink(tail);
       if (!next) continue;
       const usual = await linkingCount(head, element);
@@ -284,8 +334,10 @@ export async function checkChainStep(
     }
   }
   if (!best) return { ok: false, reason: 'compound' };
+  return accepted(lower, best.next.word, whole, own);
+}
 
-  const next = best.next.word;
+function accepted(lower: string, next: string, whole: Entry | undefined, own: string | undefined): ChainStep {
   if (whole) {
     return { ok: true, word: whole.word, next, points: TIER_POINTS[whole.tier], source: 'word', tier: whole.tier };
   }
@@ -317,8 +369,118 @@ async function isDerivation(lower: string): Promise<boolean> {
   return false;
 }
 
+// How deep compounds and derivations are followed (Hausfrieden|s|bruch: 1).
+const MAX_DEPTH = 4;
+
+// Linking elements in compounds, as Wiktionary names them: Name|ns|schild, Herz|ens|wunsch.
+const STRUCTURE_LINKS = [...LINKS, 'ns', 'ens'];
+
+/**
+ * The next link after `lower` by the word's structure in Wiktionary, 'none'
+ * if Wiktionary says the word is no compound that starts with the link
+ * (Plantage, Automaten), or undefined if it does not know the word.
+ */
+async function chainByStructure(
+  lower: string,
+  link: string,
+  forms: { head: string; elements: string[] }[],
+  depth = 0,
+): Promise<Entry | 'none' | undefined> {
+  // Wiktionary entries can refer to each other in a circle (A from B, B from A).
+  if (depth > MAX_DEPTH) return undefined;
+  const word = await structure(lower);
+  if (!word) return undefined;
+  if (word.kind === 'loan') return 'none';
+  if (word.kind === 'derived') {
+    // Hausbesitzer|in and Handwerk|er continue like the word they come from
+    // (Besitzer, Werk); Kind|heit or Arbeiter|schaft come from the link itself.
+    const base = word.base.toLowerCase();
+    if (base === word.lemma || base === link) return 'none';
+    const baseForms = linkForms(link).filter((f) => base.startsWith(f.head));
+    return (await chainByStructure(base, link, baseForms, depth + 1)) ?? 'none';
+  }
+  const head = word.head.toLowerCase();
+  if (!word.lemma.endsWith(head) || !isNoun(word.head)) return undefined;
+  const front = word.lemma.slice(0, -head.length);
+  const next = () => typedHead(lower, front, word.head);
+
+  // Haus|tür, Kind|er|arzt, Sprach|test, Bücher|regal, Spiel|platz (from
+  // "spielen"), but not Buch|en|wald: that is Buche + Wald.
+  const first = word.first.toLowerCase();
+  const sameFirst = word.first[0] !== word.first[0].toUpperCase() || first === link;
+  if (linkFits(front, forms) && sameFirst) return next();
+  // The link is the start of the first part: Haus -> Hausfrieden|s|bruch,
+  // Arbeit -> Arbeitslosen|geld (first part Arbeitsloser, inflected).
+  const firstStem = first.length >= 6 ? first.slice(0, -2) : first;
+  if ((front.startsWith(first) || front.startsWith(firstStem)) && first !== word.lemma && (await startsWithLink(first, forms, depth + 1))) return next();
+  // The link reaches into the head: Haustür -> Haus|türschlüssel.
+  for (const f of forms) {
+    if (f.head.length > front.length && f.head.startsWith(front)) {
+      const rest = f.head.slice(front.length);
+      const inner = await chainByStructure(head, rest, linkForms(rest), depth + 1);
+      if (inner && inner !== 'none') return inner;
+    }
+  }
+  return 'none';
+}
+
+/**
+ * The next link as typed: Wiktionary gives the head of the base form, so
+ * Feuerwehrmänner -> Mann, but Feuerwehrleute (base form Feuerwehrmann) -> Leute.
+ */
+async function typedHead(lower: string, front: string, head: string): Promise<Entry> {
+  const headEntry = (await find(head.toLowerCase())) ?? { word: head, tier: 4 as Tier };
+  if (!lower.startsWith(front)) return headEntry;
+  const typed = lower.slice(front.length);
+  const fold = (w: string) => w.replace(/ä/g, 'a').replace(/ö/g, 'o').replace(/ü/g, 'u').slice(0, 3);
+  if (fold(typed) === fold(head.toLowerCase())) return headEntry;
+  const entry = await find(typed);
+  return entry && isNoun(entry.word) ? baseNoun(entry) : headEntry;
+}
+
+/** Whether `front`, the word before its head, is the link with a linking element. */
+function linkFits(front: string, forms: { head: string; elements: string[] }[]): boolean {
+  return forms.some((f) => (f.elements === LINKS ? STRUCTURE_LINKS : f.elements).some((e) => f.head + e === front));
+}
+
+/** Whether a compound starts with the link as one of its parts: Hausfrieden = Haus|frieden. */
+async function startsWithLink(
+  lower: string,
+  forms: { head: string; elements: string[] }[],
+  depth: number,
+): Promise<boolean> {
+  if (forms.some((f) => f.head === lower)) return true;
+  if (depth > MAX_DEPTH) return false;
+  const word = await structure(lower);
+  if (word?.kind === 'loan') return false;
+  // A derivation starts with the link if the word it comes from does:
+  // Arbeitsloser <- arbeitslos = Arbeit|s|los. Not if it comes from the link
+  // itself: Kindheit <- Kind, Arbeiter <- arbeiten.
+  if (word?.kind === 'derived') {
+    const base = word.base.toLowerCase();
+    return base !== word.lemma && !forms.some((f) => f.head === base) && startsWithLink(base, forms, depth + 1);
+  }
+  if (!word) {
+    // Not in Wiktionary as a compound: link + linking element + a common word
+    // (Haus|halt, Arbeit|s|los), but not a suffix (Hand|el, Zeit|ung, Arbeit|en).
+    for (const f of forms) {
+      for (const e of f.elements) {
+        const rest = lower.slice(f.head.length + e.length);
+        if (!lower.startsWith(f.head + e) || rest.length < 3) continue;
+        const entry = await find(rest);
+        if (entry && entry.tier <= 2) return true;
+      }
+    }
+    return false;
+  }
+  const front = word.lemma.slice(0, -word.head.length);
+  if (linkFits(front, forms)) return true;
+  const first = word.first.toLowerCase();
+  return front.startsWith(first) && first !== word.lemma && startsWithLink(first, forms, depth + 1);
+}
+
 /** Endings that are suffixes, not words, even where the dictionary has a homonym ("Lein" = flax). */
-const SUFFIX_TAILS = new Set(['lein', 'chen']);
+const SUFFIX_TAILS = new Set(['lein', 'chen', 'man']); // "man": names like Halterman
 
 /**
  * The link to continue with after `tail`, the part of a word that follows the

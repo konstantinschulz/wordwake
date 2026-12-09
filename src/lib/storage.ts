@@ -16,6 +16,8 @@ export interface Round {
   rejected: string[];
   /** Zungenspitze: the words the player did not guess. */
   missed?: string[];
+  /** Wortkette: the link shown when the time ran out ("Tür" after Haustür). */
+  open?: string;
 }
 
 export interface Settings {
@@ -32,6 +34,32 @@ export interface SavedState {
    * Optional so that older saves and backups stay valid.
    */
   ownWords?: Record<string, string>;
+  /**
+   * Words the player does not want to count, though the app knows them
+   * (Klinkhammer, a surname). Same keys as ownWords.
+   */
+  blockedWords?: Record<string, string>;
+  /** Problems the player noted for the developer, not sent yet. */
+  reports?: Report[];
+}
+
+export type ReportReason = 'no-word' | 'name' | 'offensive' | 'wrong-link' | 'other';
+
+export const REPORT_REASONS: Record<ReportReason, string> = {
+  'no-word': 'Kein echtes Wort',
+  name: 'Ein Name',
+  offensive: 'Anstößig',
+  'wrong-link': 'Falsches Kettenglied',
+  other: 'Etwas anderes',
+};
+
+export interface Report {
+  word: string;
+  reason: ReportReason;
+  /** Where the word came up: "Wortkette · nach Klinke · weiter mit Hammer". */
+  context: string;
+  note?: string;
+  date: string;
 }
 
 const KEY = 'wordwake:v1';
@@ -66,10 +94,30 @@ export function save(state: SavedState): void {
 /** Adds (`add`) or removes a word from the player's own word list. */
 export function setOwnWord(state: SavedState, word: string, add: boolean): SavedState {
   const ownWords = { ...state.ownWords };
+  const blockedWords = { ...state.blockedWords };
   const key = normalize(word);
-  if (add) ownWords[key] = word;
-  else delete ownWords[key];
-  return { ...state, ownWords };
+  if (add) {
+    ownWords[key] = word;
+    delete blockedWords[key]; // a confirmed word is no longer blocked
+  } else delete ownWords[key];
+  return { ...state, ownWords, blockedWords };
+}
+
+/** Blocks (`block`) or unblocks a word for this player. */
+export function setBlockedWord(state: SavedState, word: string, block: boolean): SavedState {
+  const ownWords = { ...state.ownWords };
+  const blockedWords = { ...state.blockedWords };
+  const key = normalize(word);
+  if (block) {
+    blockedWords[key] = word;
+    delete ownWords[key]; // a blocked word is no longer one of the player's own
+  } else delete blockedWords[key];
+  return { ...state, ownWords, blockedWords };
+}
+
+/** The normalized forms of the blocked words. */
+export function blockedSet(state: SavedState): Set<string> {
+  return new Set(Object.keys(state.blockedWords ?? {}));
 }
 
 export function score(round: Pick<Round, 'words'>): number {
@@ -114,5 +162,9 @@ export async function importFile(file: File, state: SavedState): Promise<{ state
   const fresh = parsed.rounds.filter((r) => !known.has(r.id));
   const rounds = [...state.rounds, ...fresh].sort((a, b) => a.date.localeCompare(b.date));
   const ownWords = { ...parsed.ownWords, ...state.ownWords };
-  return { state: { ...state, rounds, ownWords }, added: fresh.length };
+  const blockedWords = { ...parsed.blockedWords, ...state.blockedWords };
+  const reportKey = (r: Report) => `${r.date} ${r.word}`;
+  const ownReports = new Set((state.reports ?? []).map(reportKey));
+  const reports = [...(state.reports ?? []), ...(parsed.reports ?? []).filter((r) => !ownReports.has(reportKey(r)))];
+  return { state: { ...state, rounds, ownWords, blockedWords, reports }, added: fresh.length };
 }
