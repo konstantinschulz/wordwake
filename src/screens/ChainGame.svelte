@@ -8,7 +8,7 @@
   import { feedback as say, RoundClock, type Feedback } from '../lib/clock.svelte';
   import { normalize } from '../lib/dictionary';
   import { MODES, TIER_LABEL, type FoundWord } from '../lib/modes';
-  import { checkChainStep, newChainStart, type ChainRejection } from '../lib/puzzles';
+  import { checkChainStep, isDeadEnd, newChainStart, type ChainRejection } from '../lib/puzzles';
   import type { Round } from '../lib/storage';
 
   interface Props {
@@ -25,12 +25,19 @@
   const mode = MODES.chain;
   const clock = untrack(() => new RoundClock(seconds, () => void end()));
 
-  type Link = { kind: 'start'; word: string } | { kind: 'word'; found: FoundWord };
+  type Link =
+    | { kind: 'start'; word: string }
+    | { kind: 'word'; found: FoundWord }
+    | { kind: 'back'; word: string };
 
   let links: Link[] = $state([]);
   /** The part the next word has to start with. */
   let link = $state<string | null>(null);
   let feedback: Feedback | null = $state(null);
+  /** The links before the current one in this chain, for the way back out of a dead end. */
+  let trail: string[] = $state([]);
+  /** No familiar word continues the current link. */
+  let deadEnd = $state(false);
   /** Words not known to the dictionary; the player can confirm them after the round. */
   let unknown: string[] = [];
 
@@ -50,7 +57,11 @@
   /** Begins a new chain with a fresh start word. */
   async function restart() {
     link = null;
-    const word = await newChainStart(new Set([...used, ...blocked]));
+    trail = [];
+    deadEnd = false;
+    // "?start=Feuer" fixes the first start word: for tests, and to replay a reported chain.
+    const fixed = links.length === 0 ? new URLSearchParams(location.search).get('start')?.trim() : undefined;
+    const word = fixed || (await newChainStart(new Set([...used, ...blocked])));
     used.add(word.toLowerCase());
     links = [...links, { kind: 'start', word }];
     link = word;
@@ -59,6 +70,38 @@
   function skip() {
     feedback = say('info', link ? `Neuer Anfang – „${link}“ war eine Sackgasse` : 'Neuer Anfang');
     void restart();
+  }
+
+  /** Back to the previous link, without losing points: the dead-end word stays in the chain. */
+  function back() {
+    const previousLink = trail.at(-1);
+    if (!previousLink) return;
+    trail = trail.slice(0, -1);
+    links = [...links, { kind: 'back', word: previousLink }];
+    link = previousLink;
+    deadEnd = false;
+    feedback = say('info', `Zurück zu „${previousLink}“ – ohne Punktabzug`);
+    void checkDeadEnd(previousLink, null);
+  }
+
+  /**
+   * After a new link: if nothing familiar continues it, say so and offer the
+   * way back. Waits a moment first, so quick typing does not start a check
+   * for every link on the way.
+   */
+  async function checkDeadEnd(checked: string, message: string | null) {
+    const shown = feedback;
+    // The chain may move on (or the round end) while this waits.
+    const stale = () => link !== checked || clock.phase === 'done';
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    if (stale()) return;
+    const dead = await isDeadEnd(checked, new Set([...used, ...blocked]));
+    if (stale()) return;
+    deadEnd = dead;
+    // The button shows either way; the hint only if nothing newer was said meanwhile.
+    if (!dead || feedback !== shown) return;
+    const way = trail.length > 0 ? `Zurück zu „${trail.at(-1)}“?` : 'Hol dir einen neuen Anfang.';
+    feedback = say('info', `${message ? message + ' – ' : ''}nach „${checked}“ fällt auch uns nichts ein. ${way}`);
   }
 
   function submit(text: string) {
@@ -92,13 +135,16 @@
       next: result.next,
     };
     links = [...links, { kind: 'word', found: entry }];
+    trail = [...trail, link];
     link = result.next;
+    deadEnd = false;
     const label = result.tier
       ? TIER_LABEL[result.tier]
       : result.source === 'manual'
         ? 'dein Wort'
         : 'zusammengesetzt';
     feedback = say('good', `+${result.points} ${result.word} · ${label} · weiter mit ${result.next}`);
+    void checkDeadEnd(result.next, `+${result.points} ${result.word}`);
   }
 
   function rejection(reason: ChainRejection, text: string, link: string): string {
@@ -143,7 +189,16 @@
   {#snippet hint()}
     <div class="next">
       {#if link}
-        {#if previous}<span class="muted prev">{previous} →</span>{/if}
+        {#if deadEnd && trail.length > 0}
+          <!-- In the hint row, which the on-screen keyboard never covers; keeps the input focused. -->
+          <button
+            class="back-btn"
+            data-testid="back"
+            aria-label="Zurück zu {trail.at(-1)}"
+            onpointerdown={(e) => e.preventDefault()}
+            onclick={back}>↩ {trail.at(-1)}</button
+          >
+        {:else if previous}<span class="muted prev">{previous} →</span>{/if}
         <strong>{link}…</strong>
       {:else}
         <span class="muted">…</span>
@@ -159,6 +214,8 @@
     {#each links as l, i (i)}
       {#if l.kind === 'start'}
         <li class="start pop">{l.word}</li>
+      {:else if l.kind === 'back'}
+        <li class="back pop">{l.word}</li>
       {:else}
         <li class="chip pop tier-{l.found.tier ?? 2}" class:compound={l.found.source === 'compound'}>
           {l.found.word}<small>+{l.found.points}</small>
@@ -218,5 +275,26 @@
 
   .chain .start:not(:first-child) {
     margin-top: 8px;
+  }
+
+  .chain .back {
+    flex-basis: 100%;
+    font-size: 0.8rem;
+    color: var(--mist);
+  }
+
+  .chain .back::before {
+    content: '↩ zurück zu ';
+  }
+
+  .back-btn {
+    flex-shrink: 0;
+    min-height: 36px;
+    padding: 0 12px;
+    border-radius: 999px;
+    font-size: 0.95rem;
+    font-weight: 600;
+    color: var(--night);
+    background: var(--sun);
   }
 </style>

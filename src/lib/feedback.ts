@@ -21,7 +21,8 @@ export function reportText(reports: Report[]): string {
     const note = r.note ? ` – ${r.note}` : '';
     return `• „${r.word}“: ${REPORT_REASONS[r.reason]} (${r.context})${note}`;
   });
-  return [`Wordwake-Meldungen (${reports.length}):`, ...lines].join('\n');
+  const version = typeof __APP_VERSION__ === 'string' ? ` · Version ${__APP_VERSION__} ${__APP_COMMIT__}`.trimEnd() : '';
+  return [`Wordwake-Meldungen (${reports.length})${version}:`, ...lines].join('\n');
 }
 
 /** Where a word came up, for a report: "Wortkette · nach Klinke · weiter mit Hammer". */

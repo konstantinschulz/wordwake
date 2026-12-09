@@ -177,6 +177,16 @@ export async function newChainStart(exclude: Set<string>): Promise<string> {
  * Mauermann, "selten: Maurer").
  */
 export async function chainSuggestions(link: string, exclude: Set<string>, count = 6): Promise<Entry[]> {
+  const out: Entry[] = [];
+  for (const c of (await continuationCandidates(link, exclude)).slice(0, 200)) {
+    if ((await checkChainStep(c.word, link)).ok) out.push(c);
+    if (out.length >= count) break;
+  }
+  return out;
+}
+
+/** Familiar nouns that start like a continuation of `link`, the most familiar first; not checked yet. */
+async function continuationCandidates(link: string, exclude: Set<string>): Promise<Entry[]> {
   const lower = link.toLowerCase();
   const heads = linkForms(link).map((f) => f.head);
   const { entries, byLower, attested } = await loadLetter(fileLetter(lower));
@@ -196,12 +206,31 @@ export async function chainSuggestions(link: string, exclude: Set<string>, count
     })
     .concat(fromSubtitles)
     .sort((a, b) => a.tier - b.tier || a.word.length - b.word.length);
-  const out: Entry[] = [];
-  for (const c of candidates.slice(0, 200)) {
-    if ((await checkChainStep(c.word, link)).ok) out.push(c);
-    if (out.length >= count) break;
+  return candidates;
+}
+
+/**
+ * Whether no familiar word continues the chain after `link`, so the game can
+ * offer the way back while the round runs (Feuerlöscher -> "Löscher…").
+ *
+ * Runs during the round, so it must be cheap. A full check of a word works
+ * out its next link, which often loads another letter's word file; in a dead
+ * end, checking hundreds of words that way stalls the page for seconds. So
+ * first a quick look: does Wiktionary name a familiar candidate a compound
+ * of exactly this link (Tür -> Türklinke = Tür + Klinke)? That needs only the
+ * word file already loaded. Only if not, the 15 most familiar get a full check.
+ */
+export async function isDeadEnd(link: string, exclude: Set<string>): Promise<boolean> {
+  const candidates = await continuationCandidates(link, exclude);
+  const lower = link.toLowerCase();
+  for (const c of candidates) {
+    const word = await structure(c.word.toLowerCase());
+    if (word?.kind === 'compound' && word.first.toLowerCase() === lower && isNoun(word.head)) return false;
   }
-  return out;
+  for (const c of candidates.slice(0, 15)) {
+    if ((await checkChainStep(c.word, link)).ok) return false;
+  }
+  return true;
 }
 
 const continuesCache = new Map<string, Promise<boolean>>();

@@ -219,6 +219,9 @@
       (CC BY-SA 4.0). Aufbau zusammengesetzter Wörter: <a href="https://de.wiktionary.org/">Wiktionary</a>
       (CC BY-SA 4.0). Die daraus erzeugten Wortdateien stehen unter CC BY-SA 4.0.
     </p>
+    <p class="version" data-testid="version">
+      Version {__APP_VERSION__}{#if __APP_COMMIT__}<span> · {__APP_COMMIT__}</span>{/if}
+    </p>
   </section>
 </main>
 
@@ -260,6 +263,11 @@
     font-size: 0.7rem;
     color: var(--mist);
     padding: 0 0 0 4px;
+  }
+
+  .version {
+    font-size: 0.85rem;
+    font-variant-numeric: lining-nums tabular-nums;
   }
 
   .reports {

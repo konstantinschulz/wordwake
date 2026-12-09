@@ -247,3 +247,15 @@ describe('Sperrliste', () => {
     }
   });
 });
+
+describe('Sackgassen', () => {
+  it('erkennt, wenn nichts Geläufiges weiterführt', async () => {
+    const { isDeadEnd } = await import('./puzzles');
+    expect(await isDeadEnd('Löscher', new Set())).toBe(true);
+    expect(await isDeadEnd('Tür', new Set())).toBe(false);
+    // Once the familiar continuations are used up, it is a dead end too.
+    const used = new Set<string>();
+    for (const e of await chainSuggestions('Putzer', new Set(), 50)) used.add(e.word.toLowerCase());
+    expect(await isDeadEnd('Putzer', used)).toBe(true);
+  });
+});

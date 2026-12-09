@@ -1,7 +1,7 @@
 {
   "name": "wordwake",
   "private": true,
-  "version": "0.1.0",
+  "version": "2026.12.1",
   "type": "module",
   "scripts": {
     "predev": "python3 tools/build_words.py --if-missing",

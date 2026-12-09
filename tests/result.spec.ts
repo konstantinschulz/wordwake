@@ -9,9 +9,10 @@ test('Wortkette zeigt am Ende Fortsetzungen für das letzte Glied', async ({ pag
   await page.getByRole('button', { name: /Wortkette/ }).click();
   await page.getByRole('button', { name: 'Los geht’s' }).click();
 
-  // Wait for the start word, then give up straight away.
+  // Wait for the start word, then give up straight away. A random start word may need
+  // several word files first, which on a fully loaded test machine takes a while.
   const link = page.getByTestId('hint').locator('strong');
-  await expect(link).toHaveText(/\p{L}+…/u);
+  await expect(link).toHaveText(/\p{L}+…/u, { timeout: 15_000 });
   const open = (await link.textContent())!.replace('…', '');
   await page.getByRole('button', { name: 'Runde beenden' }).click();
 
@@ -28,10 +29,10 @@ test('Wortkette zeigt am Ende Fortsetzungen für das letzte Glied', async ({ pag
 });
 
 test('Wörter lassen sich nach der Runde sperren und melden', async ({ page }) => {
-  await page.goto('./');
+  await page.goto('./?start=Haus');
   await page.getByRole('button', { name: /Wortkette/ }).click();
   await page.getByRole('button', { name: 'Los geht’s' }).click();
-  await expect(page.getByTestId('hint').locator('strong')).toHaveText(/\p{L}+…/u);
+  await expect(page.getByTestId('hint').locator('strong')).toHaveText('Haus…');
   await page.getByRole('button', { name: 'Runde beenden' }).click();
 
   // Block the first suggestion: it disappears and is listed on the data screen.
@@ -54,4 +55,36 @@ test('Wörter lassen sich nach der Runde sperren und melden', async ({ page }) =
   await expect(blockedSection).toContainText(word);
   const reportsSection = page.locator('section', { has: page.getByRole('heading', { name: 'Meldungen' }) });
   await expect(reportsSection).toContainText('Kein echtes Wort');
+});
+
+test('Wortkette bietet in einer Sackgasse den Weg zurück an', async ({ page }) => {
+  await page.goto('./?start=Feuer');
+  await page.getByRole('button', { name: /Wortkette/ }).click();
+  await page.getByRole('button', { name: 'Los geht’s' }).click();
+  const link = page.getByTestId('hint').locator('strong');
+  await expect(link).toHaveText('Feuer…');
+
+  // Feuerlöscher leads to "Löscher", which nothing familiar continues.
+  const input = page.getByRole('textbox', { name: 'Wort eingeben' });
+  await input.fill('Feuerlöscher');
+  await input.press('Enter');
+  await expect(link).toHaveText('Löscher…');
+  await expect(page.getByTestId('feedback')).toContainText('fällt auch uns nichts ein');
+
+  await page.getByTestId('back').click();
+  await expect(link).toHaveText('Feuer…');
+  await expect(page.getByTestId('feedback')).toContainText('ohne Punktabzug');
+  await expect(page.getByTestId('score')).toContainText(/[1-9]/); // the points stay
+  await expect(input).toBeFocused(); // the keyboard stays open
+
+  await input.fill('Feuerwehr');
+  await input.press('Enter');
+  await expect(link).toHaveText('Wehr…');
+  await expect(page.getByTestId('back')).toHaveCount(0);
+});
+
+test('zeigt die App-Version an', async ({ page }) => {
+  await page.goto('./');
+  await page.getByRole('button', { name: /Verlauf, Sicherung/ }).click();
+  await expect(page.getByTestId('version')).toHaveText(/^Version \d{4}\.\d{1,2}\.\d+/);
 });

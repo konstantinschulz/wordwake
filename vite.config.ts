@@ -1,7 +1,22 @@
 import { defineConfig, type Plugin } from 'vite';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { createHash } from 'node:crypto';
+import { execSync } from 'node:child_process';
 import { readFileSync, readdirSync } from 'node:fs';
+
+const pkg = JSON.parse(readFileSync('package.json', 'utf8')) as { version: string };
+
+/** The commit the app is built from: short hash, "+" if there are uncommitted changes. */
+function commit(): string {
+  if (process.env.GITHUB_SHA) return process.env.GITHUB_SHA.slice(0, 7);
+  try {
+    const hash = execSync('git rev-parse --short HEAD', { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim();
+    const dirty = execSync('git status --porcelain', { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim();
+    return dirty ? `${hash}+` : hash;
+  } catch {
+    return '';
+  }
+}
 
 /**
  * Emits sw.js from src/sw.js with the list of built files filled in, so the
@@ -28,5 +43,10 @@ function serviceWorker(): Plugin {
 
 export default defineConfig({
   base: './',
+  // Shown on "Verlauf, Sicherung & Info", so reports can be matched to a build.
+  define: {
+    __APP_VERSION__: JSON.stringify(pkg.version),
+    __APP_COMMIT__: JSON.stringify(commit()),
+  },
   plugins: [svelte(), serviceWorker()],
 });

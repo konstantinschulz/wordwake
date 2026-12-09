@@ -156,7 +156,10 @@ const PLAY: Record<Mode, (page: Page, check: () => Promise<void>) => Promise<voi
 
   async Wortkette(page, check) {
     const link = page.getByTestId('hint').locator('strong');
-    await expect(link).toHaveText(/…$/);
+    // A fresh start word may need several word files first (1–2 MB each), which under a
+    // fully loaded test machine takes longer than the default five seconds.
+    const START = { timeout: 15_000 };
+    await expect(link).toHaveText(/…$/, START);
 
     // Find a word that continues the chain among the dictionary words starting with the link.
     const start = (await link.textContent())!.replace('…', '');
@@ -179,7 +182,7 @@ const PLAY: Record<Mode, (page: Page, check: () => Promise<void>) => Promise<voi
     // New chains, until the list is long.
     for (let i = 0; i < 12; i++) {
       await press(page, 'Neuer Anfang');
-      await expect(link).toHaveText(/…$/);
+      await expect(link).toHaveText(/…$/, START);
     }
     await check();
   },
