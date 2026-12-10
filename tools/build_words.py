@@ -20,7 +20,9 @@ h lists the indices of words on tools/blocklist.txt (valid when typed, but
 never shown by the app on its own), s the tier-4 words that the subtitles
 still use (at least twice: Klinkenputzer, not Mauermann), r the words
 Wiktionary marks as rare, old or regional ("selten: Maurer"); the app only
-suggests words that are neither unused nor marked. a lists attested compounds: lower-case
+suggests words that are neither unused nor marked. x lists the nouns the app
+might suggest that Wiktionary has no entry for (names like Pollack, inflected
+forms like Bankkonten): the word chain does not suggest them. a lists attested compounds: lower-case
 words that are not in the word list but occur at least twice in the subtitle
 corpus and split into known words (putzerfisch, sockenschublade). The app
 accepts a compound missing from the word list only if it is attested, so
@@ -28,7 +30,11 @@ made-up ones like "planstatt" do not count. f maps the first part of
 compounds to how often each linking element follows it in the word list
 ("kind": "er:336,es:33,s:26,:25" for Kinder|arzt, Kindes|wohl, Kinds|kopf,
 Kind|bett), so the word chain can pick the usual reading: Kinder|stube, not
-Kind + "erstube". m, e and l hold the word structure from Wiktionary: see
+Kind + "erstube". v lists the attested compounds Wiktionary has an entry for
+(putzerfisch), the only ones the word chain suggests. g lists the nouns of
+three to five letters that end at least three Wiktionary compounds (topf,
+fisch); a compound Wiktionary does not describe only continues with one of
+them or with a longer noun (not Mus|tang, Pol|ster). m, e and l hold the word structure from Wiktionary: see
 word_structure().
 Words starting with Ä/Ö/Ü are filed under A/O/U.
 
@@ -198,13 +204,22 @@ ATTESTED = re.compile(r"^[a-zäöüß]{6,}$")
 
 
 def attested_compounds(
-    words_path: Path, freq_path: Path, tiers: dict[str, int], profiles: dict[str, Counter], names: set[str]
+    words_path: Path,
+    freq_path: Path,
+    tiers: dict[str, int],
+    profiles: dict[str, Counter],
+    names: set[str],
+    heads: Counter,
 ) -> list[str]:
     """Compounds from the subtitle corpus (seen at least twice) that the word
     list lacks but that split into a first part + a known noun. The first part
     is a noun in a usual form (Putzer|fisch, Socke|n|schublade, Sprach|kurs)
     or the stem of a common verb (Putz|lappen); names from films do not pass
-    (Klinkhammer: "Klink-" is no usual form of Klinke, klinken is rare)."""
+    (Klinkhammer: "Klink-" is no usual form of Klinke, klinken is rare).
+    A short noun at the end must end other compounds too (at least HEAD_MIN in
+    Wiktionary): names and words run together end in anything (Mus|set,
+    Mus|grave, Muss|jetzt), real compounds in nouns that form compounds. Long
+    ones are compounds themselves and seldom end others (Männer|schlafzimmer)."""
     with words_path.open(encoding="utf-8") as f:
         source = [line.strip() for line in f if line.strip()]
     known = {w.lower() for w in source}
@@ -236,10 +251,26 @@ def attested_compounds(
                 continue
             if word.endswith(NAME_ENDINGS):
                 continue
-            if any(splits(word, i, nouns, first_part, tiers) for i in range(3, len(word) - 2)):
+            if any(
+                splits(word, i, nouns, first_part, tiers) and (heads[word[i:]] >= HEAD_MIN or len(word) - i >= LONG_TAIL)
+                for i in range(3, len(word) - 2)
+            ):
                 out.append(word)
     return out
 
+
+# Suffixes that are also nouns: Wissen|schaft and Bäcker|ei are derivations,
+# not compounds with Schaft or Ei.
+SUFFIX_NOUNS = {"schaft", "ei", "lein", "chen", "tum", "ling"}
+
+# How many Wiktionary compounds must end in a noun for subtitle-only words
+# ending in it to count as compounds (Putzer|fisch: 60, Mus|set: 2).
+HEAD_MIN = 3
+# From this length on, the noun at the end is no chance match (Schlafzimmer).
+LONG_TAIL = 8
+# Shorter nouns end a word by chance (Mus|tang, Pol|ster) unless they end many
+# compounds; the word chain checks this at run time (field g).
+SHORT_HEAD = 6
 
 # Endings of surnames and places (Feldmann, Graunberg, Goldstein): words with
 # them that only the subtitles know are names of characters, not compounds.
@@ -305,10 +336,13 @@ def linking_profiles(words_path: Path) -> dict[str, Counter]:
 
 def word_structure(words_path: Path, dump: Path) -> dict[str, dict[str, object]]:
     """Wiktionary's word structure for the words in the word list, by file letter:
-    m = compound -> "first part|head" or derivation -> "<base", e = loanwords that are no compounds,
+    m = compound -> "first part|head" or derivation -> "<base", e = words that are
+    no compounds (loanwords, place names, simple words: see simple_words()),
     l = inflected form -> its compound or loanword (Hausmännern -> hausmann)."""
     with words_path.open(encoding="utf-8") as f:
-        known = {line.strip().lower() for line in f if line.strip()}
+        source = [line.strip() for line in f if line.strip()]
+    known = {w.lower() for w in source}
+    nouns = {w.lower(): w for w in source if w[0].isupper()}
     data = morphology(dump)
     letter = lambda w: FOLD.get(w[0], w[0])
     out: dict = {"m": defaultdict(dict), "e": defaultdict(list), "l": defaultdict(dict)}
@@ -322,18 +356,145 @@ def word_structure(words_path: Path, dump: Path) -> dict[str, dict[str, object]]
     for lemma, (first, head) in sorted(data["compounds"].items()):
         if lemma in known:
             out["m"][letter(lemma)][lemma] = f"{first}|{head}"
+    # How many Wiktionary compounds end in each noun: Fisch, Suppe and Topf often,
+    # Set, Kies or Grave hardly ever. Inflected forms count for their lemma.
+    heads = Counter(head.lower() for _, head in data["compounds"].values())
+    heads += Counter({form: heads[lemma] for form, lemma in data["forms"].items() if heads[lemma]})
+    out["heads"] = heads
+    # Nouns Wiktionary has an entry for (Klinkenputzer, Putzerfisch), not names
+    # from films or inflected forms (Ballsäle, Bankkonten).
+    out["lemmas"] = (
+        set(data["forms"].values()) | data["compounds"].keys() | data["derived"].keys() | set(data["loans"])
+    )
+    # Words another entry lists as formed from it, if their own entry (if any)
+    # says nothing: Mussehe = Muss + Ehe (from "Muss"), not Mus + Sehe. The rest
+    # must be a noun that ends compounds, maybe after a linking element; else it
+    # is a derivation (Musiker from Musik, Liebelei from Liebe, not Liebe + Lei).
+    described = data["compounds"].keys() | data["derived"].keys() | set(data["loans"])
+    for word, base in sorted(data["formed"].items()):
+        if word not in known or word in described:
+            continue
+        rest = word[len(base) :]
+        for link in sorted(LINKS, key=len, reverse=True):
+            head = rest[len(link) :]
+            if (
+                rest.startswith(link)
+                and head in nouns
+                and head not in SUFFIX_NOUNS
+                and (heads[head] >= HEAD_MIN or len(head) >= LONG_TAIL)
+            ):
+                out["m"][letter(word)][word] = f"{base}|{nouns[head]}"
+                break
     # A derivation is stored like a compound, with "<" for "formed from": "<Handwerk".
     for lemma, base in sorted(data["derived"].items()):
         # Not a nominalised verb pointing to itself (das Abbiegen <- abbiegen).
         if lemma in known and base.lower() != lemma:
             out["m"][letter(lemma)][lemma] = f"<{base}"
+    # Derivations with -er from a noun Wiktionary has an entry for, where the
+    # word's own entry says nothing: Mailänder from Mailand, not Mai + Länder.
+    lemmas = out["lemmas"] | set(data["places"])
+    for word in sorted(known):
+        if (
+            word in nouns
+            and word.endswith("er")
+            and word not in data["forms"]  # Kinder is the plural of Kind
+            and word not in described
+            and word not in out["m"][letter(word)]
+        ):
+            base = _er_base(word[:-2], lemmas)
+            if base:
+                out["m"][letter(word)][word] = f"<{base[0].upper() + base[1:]}"
     loans = {lemma for lemma in data["loans"] if lemma in known}
+    out["verbs"] = set(data["verbs"])
+    loans |= simple_words(data, known, nouns, heads, {w for d in out["m"].values() for w in d})
     for lemma in sorted(loans):
         out["e"][letter(lemma)].append(lemma)
     for form, lemma in sorted(data["forms"].items()):
         if form in known and form != lemma and (lemma in loans or lemma in out["m"][letter(lemma)]):
             out["l"][letter(form)][form] = lemma
     return out
+
+
+def _er_base(stem: str, lemmas: set[str]) -> str | None:
+    """The noun a word with -er comes from: mailänd -> mailand, berlin -> berlin."""
+    # Not Hamm|er: short nouns end many words by chance.
+    if len(stem) < 5:
+        return None
+    if stem in lemmas:
+        return stem
+    i = max(stem.rfind(u) for u in "äöü")
+    if i >= 0:
+        back = stem[:i] + UMLAUT_BACK[stem[i]] + stem[i + 1 :]
+        if back in lemmas:
+            return back
+    return None
+
+
+def simple_words(data: dict, known: set[str], nouns: dict[str, str], heads: Counter, structured: set[str]) -> set[str]:
+    """Nouns in the word list that are no compounds, though Wiktionary does not
+    say so in Herkunft:
+      * place names: Mailand (Milano), Thailand (from the Thai),
+      * nouns pronounced without secondary stress, which a compound has on its
+        head (Haustür ˈhaʊ̯sˌtyːɐ̯), unless they split into a word and a noun that
+        ends compounds anyway, as some transcriptions lack the mark (Raumstation):
+        Polster ˈpɔlstɐ, Mustang ˈmʊstaŋ, Muschi,
+      * nominalised verbs that end in no verb: Mutmaßen (mutmaßen: "maßen" is
+        no verb), unlike Radfahren (fahren).
+    Words whose structure is known (Wiktionary or the rules above) are left out."""
+    verbs = set(data["verbs"])
+    out = set()
+    for word in known:
+        if word not in nouns or word in structured or word in data["compounds"]:
+            continue
+        if word in data["places"]:
+            out.add(word)
+        elif word in data["flat"] and not _splits_into_compound(word, known, nouns, heads, data["forms"], verbs):
+            out.add(word)
+        elif data["derived"].get(word, "").lower() == word and not any(
+            word[i:] in verbs and len(word[:i]) >= 3 for i in range(3, len(word) - 3)
+        ):
+            out.add(word)
+    return out
+
+
+def _splits_into_compound(
+    word: str, known: set[str], nouns: dict[str, str], heads: Counter, forms: dict, verbs: set[str]
+) -> bool:
+    """Whether the word splits into a word (maybe with a linking element) and a
+    noun that ends compounds (Raum|station), a long noun (Männer|schlafzimmer)
+    or the stem of a verb (Haus|halt from halten)."""
+    for i in range(3, len(word) - 2):
+        tail = word[i:]
+        if tail in SUFFIX_NOUNS:
+            continue
+        stem = tail + "en" in verbs or tail + "n" in verbs
+        if not stem:
+            if tail not in nouns and tail not in forms:
+                continue
+            lemma = forms.get(tail, tail)
+            if heads[lemma] < HEAD_MIN and len(tail) < LONG_TAIL:
+                continue
+        front = word[:i]
+        for link in LINKS:
+            head = front[: len(front) - len(link)] if link else front
+            if front.endswith(link) and len(head) >= 3 and (head in known or head + "en" in known or head + "n" in known):
+                return True
+    return False
+
+
+def attested_structure(words: list[str], dump: Path, structure: dict) -> None:
+    """Wiktionary's structure for attested compounds it has an entry for:
+    Maisfarm = Mais + Farm is no word after "Mai"."""
+    data = morphology(dump)
+    for word in words:
+        letter = FOLD.get(word[0], word[0])
+        if word in data["compounds"]:
+            first, head = data["compounds"][word]
+            structure["m"][letter][word] = f"{first}|{head}"
+        elif word in data["derived"] and data["derived"][word].lower() != word:
+            structure["m"][letter][word] = f"<{data['derived'][word]}"
+        elif word in data["loans"]:
+            structure["e"][letter].append(word)
 
 
 def main() -> None:
@@ -358,8 +519,21 @@ def main() -> None:
         if common:
             profiles[FOLD.get(head[0], head[0])][head] = ",".join(f"{link}:{n}" for link, n in common)
     attested: dict[str, list[str]] = defaultdict(list)
-    for word in attested_compounds(words_path, freq_path, tiers, raw_profiles, names):
+    for word in attested_compounds(words_path, freq_path, tiers, raw_profiles, names, structure["heads"]):
         attested[FOLD.get(word[0], word[0])].append(word)
+    attested_structure([w for ws in attested.values() for w in ws], wiktionary_dump(), structure)
+
+    lemmas = structure["lemmas"]
+    # Nouns that end compounds, for the word chain's reading of words Wiktionary
+    # does not describe: Mus|topf (Topf ends 34), not Mus|tang (2) or Pol|ster (0).
+    productive: dict[str, list[str]] = defaultdict(list)
+    # Also nouns that are a verb stem: Haus|halt (halten), Kurz|schluss is long anyway.
+    verb_stems = {v[:-2] for v in structure["verbs"] if v.endswith("en")} | {
+        v[:-1] for v in structure["verbs"] if v.endswith(("ern", "eln"))
+    }
+    for head in lemmas:
+        if 3 <= len(head) < SHORT_HEAD and (structure["heads"][head] >= HEAD_MIN or head in verb_stems):
+            productive[FOLD.get(head[0], head[0])].append(head)
 
     buckets: dict[str, dict[str, int]] = defaultdict(dict)
     with words_path.open(encoding="utf-8") as f:
@@ -379,7 +553,7 @@ def main() -> None:
         # Keep one spelling per lower-case form ("Essen"/"essen"): the capitalised
         # one, which sorts first among equal lower-case keys.
         seen = set()
-        words, tier_str, hidden, in_use, rare = [], [], [], [], []
+        words, tier_str, hidden, in_use, rare, unlisted = [], [], [], [], [], []
         for word in sorted(buckets[letter], key=lambda w: (w.lower(), w)):
             key = word.lower()
             if key in seen:
@@ -393,6 +567,9 @@ def main() -> None:
             # meanings is marked (Herde, Willen).
             if buckets[letter][word] == 4 and key in structure["r"]:
                 rare.append(len(words))
+            # Nouns the app might suggest, but that Wiktionary has no entry for.
+            if word[0].isupper() and (buckets[letter][word] <= 3 or key in in_subtitles) and key not in lemmas:
+                unlisted.append(len(words))
             words.append(word)
             tier_str.append(str(buckets[letter][word]))
         data = {
@@ -401,10 +578,13 @@ def main() -> None:
             "h": hidden,
             "s": in_use,
             "r": rare,
+            "x": unlisted,
             "a": sorted(attested[letter]),
+            "v": sorted(w for w in attested[letter] if w in lemmas),
+            "g": sorted(productive[letter]),
             "f": dict(sorted(profiles[letter].items())),
             "m": structure["m"][letter],
-            "e": structure["e"][letter],
+            "e": sorted(structure["e"][letter]),
             "l": structure["l"][letter],
         }
         (OUT / f"{letter}.json").write_text(

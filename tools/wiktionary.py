@@ -6,10 +6,17 @@ From every German noun entry in a pages-articles dump this reads:
   * derivations and the word they are formed from: "Ableitung zu Handwerk"
     -> Handwerker comes from Handwerk,
   * loanwords that only look like compounds ("Plantage": entlehnt aus dem
-    Französischen, not Plan + Tage),
+    Französischen, not Plan + Tage; Mustang: vom neuenglischen mustang),
+  * the words other entries list as formed from them: "Muss" lists Mussehe, so
+    Mussehe = Muss + Ehe even without an entry of its own,
   * the inflected forms from the declension table (Hausmänner -> Hausmann),
   * nouns whose main meaning is marked rare, old or regional ("selten: Maurer"),
-  * names that are no words: surnames and first names (Merkel, Pablo).
+  * names that are no words: surnames and first names (Merkel, Pablo),
+  * place names (Mailand, Thailand): no compounds, whatever they look like,
+  * nouns whose pronunciation has no secondary stress: compounds have one on
+    their head (Haustür ˈhaʊ̯sˌtyːɐ̯), simple words do not (Polster ˈpɔlstɐ),
+  * the German verbs, for nominalised verbs: Rad|fahren ends in "fahren",
+    Mut|maßen in no verb.
 
 Reading the whole dump takes a few minutes, so the result is cached next to
 the dump in tools/.cache/ and only rebuilt when the dump or FORMAT changes.
@@ -18,15 +25,37 @@ the dump in tools/.cache/ and only rebuilt when the dump or FORMAT changes.
 import bz2
 import json
 import re
+import unicodedata
 from pathlib import Path
 
 # Bump when the extraction below changes, to rebuild the cache.
-FORMAT = 10
+FORMAT = 12
 
 LINK = re.compile(r"\[\[([^\]|#]+)(?:\|[^\]]*)?\]\]")
 COMPOUND = re.compile(r"[Kk]ompositum|zusammengesetzt|Zusammensetzung")
 DERIVED = re.compile(r"Ableitung|abgeleitet|Derivation|Movierung|moviert|\[\[Motion|Substantivierung|substantiviert|Konversion|Nominalisierung")
 LOAN = re.compile(r"entlehnt|Entlehnung|\[\[Lehnwort")
+# Without those words, a loan shows in the language Herkunft names first, the
+# word's direct source: Mustang "vom neuenglischen mustang", Muskat "über
+# altfranzösisch muscate"; Brot "althochdeutsch brōt" is no loan. Native words
+# often cite related foreign words later, and German compounds are sometimes
+# modelled on foreign ones (Sauerstoff, Zimmermann), so the source word cited
+# right after the language must also sound like the word itself.
+NATIVE = "hochdeutsch|deutsch|germanisch|niederdeutsch|sächsisch|fränkisch"
+FOREIGN = (
+    "lateinisch|griechisch|französisch|englisch|italienisch|spanisch|portugiesisch|arabisch|türkisch|russisch"
+    "|polnisch|tschechisch|japanisch|chinesisch|hebräisch|persisch|ungarisch|niederländisch|jiddisch|sanskrit"
+    "|malaiisch|schwedisch|norwegisch|dänisch|okzitanisch|provenzalisch|amerikanisch|keltisch|slawisch"
+    "|romanisch|hindi|koreanisch|aztekisch|nahuatl|quechua|tupi|indianisch|mexikanisch"
+)
+LANGUAGE = re.compile(
+    r"(?<![a-zäöü])(?:alt|mittel|neu|spät|früh|vulgär|kirchen|ur|spätmittel|frühneu|west|indo)?"
+    rf"({NATIVE}|{FOREIGN})(?:e[nrsm]?)?\b",
+    re.I,
+)
+# Words formed after a foreign model, not taken over: Lehnübersetzung, Anlehnung.
+MODELLED = re.compile(r"Anlehnung|Lehnübersetzung|Lehnbildung|Lehnprägung|Entsprechung|Scheinentlehnung|nachgebildet|Nachbildung")
+ETYMON = re.compile(r"\{\{Ü\|[a-z-]+\|([^}|]+)\}\}|\"([^\"{]+)\"")
 # Where the description of the parts ends and the history begins.
 CLAUSE_END = re.compile(r";|&lt;ref| – |:''")
 PARENS = re.compile(r"\([^()]*\)")
@@ -38,6 +67,9 @@ TERMS = {
 }
 NOUN_SECTION = "=== {{Wortart|Substantiv|Deutsch}}"
 NAME = re.compile(r"\{\{Wortart\|(Nachname|Vorname)\|Deutsch\}\}")
+PLACE = re.compile(r"\{\{Wortart\|Toponym\|Deutsch\}\}")
+VERB_SECTION = "=== {{Wortart|Verb|Deutsch}}"
+IPA = re.compile(r"\{\{Lautschrift\|([^}]*)\}\}")
 # Labels on a meaning that make a word a poor suggestion: Mauermann, "selten: Maurer".
 RARE_LABEL = re.compile(r"\b(selten|veraltet|veraltend|regional|landschaftlich|mundartlich|dialektal)\b")
 # Labels are italic ('' selten: '') or templates ({{K|veraltet}}) before the meaning itself.
@@ -100,6 +132,46 @@ def _base(title: str, herkunft: str) -> str | None:
     return None
 
 
+def _sound(word: str) -> str:
+    """The word as spelled in German, roughly: muscate and Muskat, mustang and Mustang agree."""
+    word = unicodedata.normalize("NFKD", word.lower())
+    word = "".join(c for c in word if not unicodedata.combining(c))
+    for a, b in (("ph", "f"), ("c", "k"), ("y", "i"), ("qu", "kw"), ("th", "t")):
+        word = word.replace(a, b)
+    return re.sub(r"[^a-z]", "", word)
+
+
+def _borrowed(title: str, herkunft: str) -> bool:
+    """Whether Herkunft names a foreign word as the direct source of this one."""
+    if LOAN.search(herkunft):
+        return "Lehnübersetzung" not in herkunft
+    line = herkunft.split("\n", 1)[0]
+    language = LANGUAGE.search(line)
+    if not language or MODELLED.search(line) or not re.fullmatch(FOREIGN, language.group(1).lower()):
+        return False
+    after = line[language.end() : language.end() + 200].replace("''", '"')
+    for match in ETYMON.finditer(after):
+        source = _sound(match.group(1) or match.group(2))
+        if source:
+            return source[:4] == _sound(title)[:4]
+    return False
+
+
+def _formed(title: str, section: str, out: dict) -> None:
+    """Nouns listed under Wortbildungen that start with this word: Muss -> Mussehe.
+    The longest such base wins (Haustürschlüssel: Haustür, not Haus)."""
+    block = re.search(r"\{\{Wortbildungen\}\}\n((?::.*\n?)+)", section)
+    if not block:
+        return
+    lower = title.lower()
+    for link in LINK.findall(block.group(1)):
+        link = link.strip()
+        word = link.lower()
+        if link[:1].isupper() and word.startswith(lower) and len(word) >= len(lower) + 3:
+            if len(out["formed"].get(word, "")) < len(title):
+                out["formed"][word] = title
+
+
 def _read_entry(title: str, text: str, out: dict) -> None:
     section = _german_section(title, text)
     if section is None:
@@ -109,6 +181,10 @@ def _read_entry(title: str, text: str, out: dict) -> None:
     # Only a name (Merkel, Mettmann), not also a word (Hausmann, Wagner).
     if headers and all(NAME.search(h) for h in headers):
         out["names"].append(title)  # as spelled: "Lang" is a name, "lang" a word
+    if any(PLACE.search(h) for h in headers):
+        out["places"].append(title.lower())
+    if any(("=== " + h).startswith(VERB_SECTION) for h in headers):
+        out["verbs"].append(title.lower())
     for sub, header in zip(subs, headers):
         if not ("=== " + sub).startswith(NOUN_SECTION) or NAME.search(header):
             continue
@@ -122,6 +198,11 @@ def _read_entry(title: str, text: str, out: dict) -> None:
         labels = LABELS.findall(meaning.group(1).split("[[", 1)[0]) if meaning else []
         if any(RARE_LABEL.search(a or b) for a, b in labels):
             out["rare"].append(title.lower())
+        _formed(title, sub, out)
+        # Only the transcriptions before the meanings: those of the word itself.
+        ipa = IPA.findall(sub.split("{{Bedeutungen}}", 1)[0])
+        if ipa and not any("ˌ" in i for i in ipa):
+            out["flat"].append(title.lower())
         herkunft = re.search(r"\{\{Herkunft\}\}\n((?::.*\n?)+)", sub)
         if herkunft:
             text = herkunft.group(1)
@@ -131,13 +212,16 @@ def _read_entry(title: str, text: str, out: dict) -> None:
                 out["compounds"][title.lower()] = parts
             elif base:
                 out["derived"][title.lower()] = base
-            elif LOAN.search(text) and not COMPOUND.search(text) and "Lehnübersetzung" not in text:
+            elif not COMPOUND.search(text) and _borrowed(title, text):
                 out["loans"].append(title.lower())
         return  # the first noun section is the main meaning
 
 
 def _extract(dump: Path) -> dict:
-    out: dict = {"compounds": {}, "derived": {}, "loans": [], "rare": [], "names": [], "forms": {}}
+    out: dict = {
+        "compounds": {}, "derived": {}, "loans": [], "rare": [], "names": [], "forms": {}, "formed": {},
+        "places": [], "verbs": [], "flat": [],
+    }
     title, lines, in_text = "", [], False
     with bz2.open(dump, "rt", encoding="utf-8") as f:
         for line in f:
@@ -157,7 +241,9 @@ def _extract(dump: Path) -> dict:
 
 def morphology(dump: Path) -> dict:
     """{"compounds": {lemma: (first, head)}, "derived": {lemma: base}, "loans": [lemma],
-    "rare": [lemma], "names": [name], "forms": {form: lemma}}, all with lower-case keys
+    "rare": [lemma], "names": [name], "forms": {form: lemma}, "formed": {word: base},
+    "places": [place], "verbs": [verb], "flat": [noun without secondary stress]},
+    all with lower-case keys
     except names, which keep their spelling."""
     cache = dump.with_name(f"{dump.name}.morphology-v{FORMAT}.json")
     if cache.exists():

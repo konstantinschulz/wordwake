@@ -128,7 +128,8 @@
       aria-label="Wort eingeben"
       disabled={clock.phase === 'done'}
     />
-    <button class="send" type="submit" aria-label="Wort abschicken" disabled={clock.phase === 'done'}>↵</button>
+    <!-- A check mark, not the enter arrow ↵: that points back, like the way out of a dead end. -->
+    <button class="send" type="submit" aria-label="Wort prüfen" disabled={clock.phase === 'done'}>✓</button>
   </form>
 
   {#if clock.phase === 'ready'}

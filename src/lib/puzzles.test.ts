@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { find, loadLetter, lookup, suggestions } from './dictionary';
+import { find, loadLetter, lookup, structure, suggestions } from './dictionary';
 import { chainSuggestions, checkChainStep, checkTongueGuess, continuesWell, newChainStart, newTonguePuzzle } from './puzzles';
 
 beforeAll(() => {
@@ -77,6 +77,10 @@ describe('Wortkette', () => {
     ['Feuer', 'Feuerwehrmännern', 'Mann'],
     ['Hand', 'Handwerker', 'Werk'], // derived from Handwerk
     ['Haus', 'Hausbesitzerin', 'Besitzer'], // derived from Hausbesitzer
+    ['Mus', 'Mustopf', 'Topf'], // not in Wiktionary; Topf ends many compounds
+    ['Bad', 'Badezimmer', 'Zimmer'], // from "baden"
+    ['Rad', 'Radfahren', 'Fahren'], // ends in the verb "fahren"
+    ['Haus', 'Haushalt', 'Halt'], // no secondary stress, but Haus + halten
   ])('%s → %s → %s', async (link, word, next) => {
     expect(await checkChainStep(word, link)).toMatchObject({ ok: true, word, next });
   });
@@ -124,6 +128,25 @@ describe('Wortkette', () => {
     ['Arbeit', 'Arbeiterschaft', 'compound'], // derived from Arbeiter
     ['Arbeit', 'Arbeitsloser', 'compound'], // from the adjective arbeitslos
     ['Kind', 'Kindheitserinnerung', 'compound'], // Kindheit + s + Erinnerung, Kindheit = Kind + heit
+    // Loanwords Wiktionary names by their source alone: "vom neuenglischen mustang".
+    ['Mus', 'Mustang', 'compound'],
+    ['Mus', 'Muskatnuss', 'compound'], // Muskat + Nuss; Muskat is no Mus + Kat
+    ['Mus', 'Mussehe', 'compound'], // listed under "Muss" in Wiktionary
+    ['Mus', 'Mussheirat', 'compound'], // Muss is a noun of its own, Mus|s a rare reading
+    ['Mus', 'Museumsdach', 'compound'],
+    ['Mai', 'Maiskolbenpfeife', 'compound'], // Mais, not the genitive of Mai
+    ['Mal', 'Malerarbeiten', 'compound'], // Maler + Arbeit, though Mal|er is usual
+    ['Topf', 'Töpferwaren', 'compound'], // Töpfer is no plural of Topf
+    ['Ball', 'Ballermann', 'compound'], // from "ballern"
+    ['Hut', 'Hütehund', 'compound'], // from "hüten"
+    ['Pol', 'Polster', 'compound'], // a simple word: no secondary stress (ˈpɔlstɐ)
+    ['Mai', 'Mailänder', 'compound'], // from Mailand, a place name
+    ['Mut', 'Mutmaßen', 'compound'], // from mutmaßen; "maßen" is no verb
+    ['Wissen', 'Wissenschaft', 'compound'], // -schaft is a suffix
+    // Names and words run together in the subtitles: what ends them ends no compounds.
+    ['Mus', 'Musset', 'unknown'],
+    ['Mus', 'Musante', 'unknown'],
+    ['Mus', 'Musgrave', 'unknown'],
   ])('%s → %s wird abgelehnt (%s)', async (link, word, reason) => {
     expect(await checkChainStep(word, link)).toEqual({ ok: false, reason });
   });
@@ -136,7 +159,33 @@ describe('Wortkette', () => {
       expect(await checkChainStep(word, 'Tür')).toMatchObject({ ok: true });
     }
     // Only base forms, and nothing the chain would reject (Türke, Türen).
-    expect(list.filter((w) => /^Tür(ke|en)$|en$/.test(w))).toEqual([]);
+    expect(list.filter((w) => /^Tür(ke|en)$|(klinken|griffe|rahmens|schwellen)$/.test(w))).toEqual([]);
+  });
+
+  it('schlägt nur Grundformen vor, die Wiktionary kennt', async () => {
+    const words = async (link: string) => (await chainSuggestions(link, new Set(), 12)).map((e) => e.word);
+    // Not names (Pollack, Rumpole), inflected forms (Bankkonten) or words from the subtitles
+    // Wiktionary does not know (Wareheim, Ringtone).
+    expect(await words('Pol')).not.toContain('Pollack');
+    expect(await words('Rum')).not.toContain('Rumpole');
+    expect(await words('Bank')).not.toContain('Bankkonten');
+    expect(await words('Ball')).not.toContain('Ballsäle');
+    expect(await words('Ware')).not.toContain('Wareheim');
+    expect(await words('Ring')).not.toContain('Ringtone');
+    // From the subtitles, but in Wiktionary.
+    expect(await words('Putzer')).toContain('Putzerfisch');
+  });
+
+  it('zerlegt Wörter nicht, die keine Komposita sind', async () => {
+    // Loanwords, place names, simple words without secondary stress, and
+    // nominalised verbs that end in no verb.
+    for (const word of ['mustang', 'polster', 'muschi', 'muskat', 'mutmaßen', 'wissenschaft']) {
+      expect((await structure(word))?.kind, word).toBe('simple');
+    }
+    // Compounds stay compounds, also without secondary stress in Wiktionary.
+    for (const word of ['raumstation', 'haustür', 'nussknacker']) {
+      expect((await structure(word))?.kind, word).toBe('compound');
+    }
   });
 
   it('kennt keine Nachnamen und Vornamen', async () => {

@@ -13,6 +13,11 @@ export interface Entry {
   inUse?: true;
   /** Marked rare, old or regional in Wiktionary (Mauermann: "selten: Maurer"). */
   rare?: true;
+  /**
+   * A noun Wiktionary has no entry for: a name (Pollack) or an inflected form
+   * (Bankkonten). Counts when typed; the word chain does not suggest it.
+   */
+  unlisted?: true;
 }
 
 /**
@@ -33,6 +38,10 @@ interface LetterData {
   entries: Entry[];
   /** Compounds missing from the word list but attested in the subtitle corpus (lower case). */
   attested: Set<string>;
+  /** The attested compounds Wiktionary has an entry for (putzerfisch): fit to suggest. */
+  listed: Set<string>;
+  /** Nouns of 3–5 letters that end many compounds (topf, fisch), lower case. */
+  heads: Set<string>;
   /** First part of compounds -> "linking element:count,…" (see tools/build_words.py). */
   linking: Record<string, string>;
   /**
@@ -40,8 +49,11 @@ interface LetterData {
    * compound ("haustür" -> "Haus|Tür"), "<base" for a derivation ("handwerker" -> "<Handwerk").
    */
   compounds: Record<string, string>;
-  /** Loanwords that only look like compounds (Plantage, Automat), lower case. */
-  loans: Set<string>;
+  /**
+   * Words that only look like compounds, lower case: loanwords (Plantage,
+   * Mustang), place names (Mailand) and simple words (Polster, Mutmaßen).
+   */
+  simple: Set<string>;
   /** Inflected form -> base form, for the words above ("hausmännern" -> "hausmann"). */
   lemmas: Record<string, string>;
 }
@@ -50,7 +62,8 @@ interface LetterData {
 export type Structure =
   | { kind: 'compound'; lemma: string; first: string; head: string }
   | { kind: 'derived'; lemma: string; base: string }
-  | { kind: 'loan'; lemma: string };
+  /** No compound: a loanword, a place name or a simple word (see `simple`). */
+  | { kind: 'simple'; lemma: string };
 
 export const LETTERS = 'abcdefghijklmnopqrstuvwxyz';
 const FOLD: Record<string, string> = { ä: 'a', ö: 'o', ü: 'u' };
@@ -80,14 +93,17 @@ export function loadLetter(letter: string): Promise<LetterData> {
           h?: number[];
           s?: number[];
           r?: number[];
+          x?: number[];
           a?: string[];
+          v?: string[];
+          g?: string[];
           f?: Record<string, string>;
           m?: Record<string, string>;
           e?: string[];
           l?: Record<string, string>;
         }>;
       })
-      .then(({ w, t, h = [], s = [], r = [], a = [], f = {}, m = {}, e = [], l = {} }) => {
+      .then(({ w, t, h = [], s = [], r = [], x = [], a = [], v = [], g = [], f = {}, m = {}, e = [], l = {} }) => {
         const byLower = new Map<string, Entry>();
         const entries: Entry[] = new Array(w.length);
         for (let i = 0; i < w.length; i++) {
@@ -98,12 +114,33 @@ export function loadLetter(letter: string): Promise<LetterData> {
         for (const i of h) entries[i].hidden = true;
         for (const i of s) entries[i].inUse = true;
         for (const i of r) entries[i].rare = true;
-        return { byLower, entries, attested: new Set(a), linking: f, compounds: m, loans: new Set(e), lemmas: l };
+        for (const i of x) entries[i].unlisted = true;
+        return {
+          byLower,
+          entries,
+          attested: new Set(a),
+          listed: new Set(v),
+          heads: new Set(g),
+          linking: f,
+          compounds: m,
+          simple: new Set(e),
+          lemmas: l,
+        };
       });
     p.catch(() => loaded.delete(letter)); // allow a retry after a network error
     loaded.set(letter, p);
   }
   return p;
+}
+
+/**
+ * Whether a noun ends compounds often enough that a word ending in it is
+ * likely one: Topf, Fisch; not Tang or Ster (Mustang, Polster). Nouns of six
+ * letters or more always count: they seldom end a word by chance, and new
+ * ones like Putzer or Löscher end compounds Wiktionary does not list.
+ */
+export async function endsCompounds(lower: string): Promise<boolean> {
+  return lower.length >= 6 || (await loadLetter(fileLetter(lower))).heads.has(lower);
 }
 
 /** Dictionary entry for a lower-case word, if any. */
@@ -181,7 +218,7 @@ export async function structure(lower: string): Promise<Structure | undefined> {
     const [first, head] = parts.split('|');
     return { kind: 'compound', lemma, first, head };
   }
-  return lemmaData.loans.has(lemma) ? { kind: 'loan', lemma } : undefined;
+  return lemmaData.simple.has(lemma) ? { kind: 'simple', lemma } : undefined;
 }
 
 /**
