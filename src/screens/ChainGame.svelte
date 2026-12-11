@@ -184,6 +184,7 @@
   {feedback}
   placeholder={link ? `${link}…` : 'Nächstes Wort'}
   onSubmit={submit}
+  waiting={!link}
   {onCancel}
 >
   {#snippet hint()}

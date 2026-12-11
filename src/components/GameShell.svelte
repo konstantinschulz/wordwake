@@ -8,7 +8,7 @@
   and several phone sizes.
 -->
 <script lang="ts">
-  import { onDestroy, type Snippet } from 'svelte';
+  import { onDestroy, tick, type Snippet } from 'svelte';
   import type { Feedback, RoundClock } from '../lib/clock.svelte';
 
   interface Props {
@@ -24,6 +24,11 @@
     onCancel: () => void;
     /** Called when the round starts (button or first word). */
     onStart?: () => void;
+    /**
+     * The first task (start word, puzzle) is still loading. A start waits for
+     * it: the time only runs once the player can see what to do.
+     */
+    waiting?: boolean;
     /** Cue row under the time bar, part of the always-visible block. */
     hint?: Snippet;
     /** Extra buttons before the round starts. */
@@ -44,6 +49,7 @@
     onSubmit,
     onCancel,
     onStart,
+    waiting = false,
     hint,
     readyActions,
     playActions,
@@ -52,11 +58,41 @@
 
   let value = $state('');
   let input: HTMLInputElement;
+  /** The player started, but the first task is not there yet. */
+  let pending = $state(false);
 
   function start() {
     if (clock.phase !== 'ready') return;
+    if (waiting) pending = true;
+    else begin();
+  }
+
+  function begin() {
+    if (clock.phase !== 'ready') return;
     clock.start();
     onStart?.();
+  }
+
+  // Once the first task has arrived: start the time after it is on screen,
+  // i.e. after Svelte updated the page and the browser painted it.
+  $effect(() => {
+    if (!pending || waiting) return;
+    pending = false;
+    void whenPainted(begin);
+  });
+
+  // Mid-round, the next task can load too (Neuer Anfang): the time holds
+  // until it is on screen, as at the start.
+  $effect(() => {
+    if (clock.phase !== 'running') return;
+    if (waiting) clock.pause();
+    else if (clock.paused) void whenPainted(() => !waiting && clock.resume());
+  });
+
+  /** After Svelte updated the page and the browser painted it. */
+  async function whenPainted(then: () => void) {
+    await tick();
+    requestAnimationFrame(() => requestAnimationFrame(then));
   }
 
   /** Start button: focus synchronously, so iOS opens the keyboard. */
@@ -69,9 +105,11 @@
     event.preventDefault();
     if (clock.phase === 'done') return;
     const text = value.trim().replace(/\s+/g, '');
+    start();
+    // Typed before the first task arrived: keep the word for when it is there.
+    if (waiting || clock.phase === 'ready') return;
     value = '';
     if (!text) return;
-    start();
     onSubmit(text);
   }
 
@@ -103,7 +141,7 @@
     <div style:transform="scaleX({clock.fraction})"></div>
   </div>
 
-  {#if hint && clock.phase !== 'ready'}
+  {#if hint && (clock.phase !== 'ready' || pending)}
     <div class="hint" data-testid="hint">{@render hint()}</div>
   {/if}
 
@@ -124,7 +162,7 @@
       autocorrect="off"
       autocapitalize="off"
       spellcheck="false"
-      placeholder={clock.phase === 'ready' ? 'Tippe los …' : placeholder}
+      placeholder={pending ? 'Einen Moment …' : clock.phase === 'ready' ? 'Tippe los …' : placeholder}
       aria-label="Wort eingeben"
       disabled={clock.phase === 'done'}
     />
@@ -132,7 +170,7 @@
     <button class="send" type="submit" aria-label="Wort prüfen" disabled={clock.phase === 'done'}>✓</button>
   </form>
 
-  {#if clock.phase === 'ready'}
+  {#if clock.phase === 'ready' && !pending}
     <div class="ready">
       <p class="eyebrow">{title}</p>
       <p class="muted">{tagline}.</p>
@@ -141,6 +179,8 @@
     </div>
   {:else}
     <div class="body">
+      {#if pending}<p class="muted" data-testid="loading">Einen Moment, das erste Wort kommt gleich …</p>
+      {:else if clock.paused}<p class="muted" data-testid="loading">Die Zeit steht, bis das neue Wort da ist …</p>{/if}
       {@render children()}
       {#if clock.phase === 'running'}
         <div class="actions">

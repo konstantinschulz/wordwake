@@ -76,7 +76,7 @@ describe('Wortkette', () => {
     ['Feuer', 'Feuerwehrleute', 'Leute'], // base form Feuerwehrmann, but typed "-leute"
     ['Feuer', 'Feuerwehrmännern', 'Mann'],
     ['Hand', 'Handwerker', 'Werk'], // derived from Handwerk
-    ['Haus', 'Hausbesitzerin', 'Besitzer'], // derived from Hausbesitzer
+    ['Haus', 'Hausbesitzerin', 'Besitzerin'], // derived from Hausbesitzer; goes on in the form typed
     ['Mus', 'Mustopf', 'Topf'], // not in Wiktionary; Topf ends many compounds
     ['Bad', 'Badezimmer', 'Zimmer'], // from "baden"
     ['Rad', 'Radfahren', 'Fahren'], // ends in the verb "fahren"
@@ -143,6 +143,8 @@ describe('Wortkette', () => {
     ['Mai', 'Mailänder', 'compound'], // from Mailand, a place name
     ['Mut', 'Mutmaßen', 'compound'], // from mutmaßen; "maßen" is no verb
     ['Wissen', 'Wissenschaft', 'compound'], // -schaft is a suffix
+    ['Grün', 'Gründungsurkunde', 'compound'], // Gründung from gründen, no Grün + "den"
+    ['Grün', 'Gründungsmitglied', 'compound'],
     // Names and words run together in the subtitles: what ends them ends no compounds.
     ['Mus', 'Musset', 'unknown'],
     ['Mus', 'Musante', 'unknown'],
@@ -174,6 +176,30 @@ describe('Wortkette', () => {
     expect(await words('Ring')).not.toContain('Ringtone');
     // From the subtitles, but in Wiktionary.
     expect(await words('Putzer')).toContain('Putzerfisch');
+  });
+
+  it('geht nach einer weiblichen Form mit ihr weiter', async () => {
+    expect(await checkChainStep('Musiklehrerin', 'Musik')).toMatchObject({ ok: true, next: 'Lehrerin' });
+    // Compounds start with the base form: Anwältin -> Anwaltskanzlei.
+    expect(await checkChainStep('Anwaltskanzlei', 'Anwältin')).toMatchObject({ ok: true, next: 'Kanzlei' });
+    expect(await checkChainStep('Lehrerzimmer', 'Lehrerin')).toMatchObject({ ok: true, next: 'Zimmer' });
+    expect((await chainSuggestions('Anwältin', new Set())).length).toBeGreaterThan(0);
+  });
+
+  it('schlägt die weibliche und männliche Form als ein Wort vor', async () => {
+    // Both count when typed.
+    expect(await checkChainStep('Staatsanwältin', 'Staat')).toMatchObject({ ok: true, next: 'Anwältin' });
+    expect(await checkChainStep('Staatsanwalt', 'Staat')).toMatchObject({ ok: true, next: 'Anwalt' });
+    // One suggestion with both forms.
+    const list = await chainSuggestions('Staat', new Set(), 12);
+    expect(list.map((e) => e.word)).not.toContain('Staatsanwältin');
+    expect(list.find((e) => e.word === 'Staatsanwalt')?.variants).toEqual(['Staatsanwältin']);
+    // Either form in the chain already: neither is suggested.
+    for (const used of ['staatsanwalt', 'staatsanwältin']) {
+      const words = (await chainSuggestions('Staat', new Set([used]), 12)).flatMap((e) => [e.word, ...(e.variants ?? [])]);
+      expect(words, used).not.toContain('Staatsanwalt');
+      expect(words, used).not.toContain('Staatsanwältin');
+    }
   });
 
   it('zerlegt Wörter nicht, die keine Komposita sind', async () => {

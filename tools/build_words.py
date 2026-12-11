@@ -404,6 +404,19 @@ def word_structure(words_path: Path, dump: Path) -> dict[str, dict[str, object]]
             base = _er_base(word[:-2], lemmas)
             if base:
                 out["m"][letter(word)][word] = f"<{base[0].upper() + base[1:]}"
+    # Feminine forms, where the entry says nothing: Anwältin from Anwalt,
+    # Kollegin from Kollege, Lehrerin from Lehrer (Wiktionary: "Movierung").
+    for word in sorted(known):
+        if (
+            word in nouns
+            and word.endswith("in")
+            and word not in data["forms"]
+            and word not in described
+            and word not in out["m"][letter(word)]
+        ):
+            base = _feminine_base(word[:-2], nouns, out["lemmas"])
+            if base:
+                out["m"][letter(word)][word] = f"<{nouns[base]}"
     loans = {lemma for lemma in data["loans"] if lemma in known}
     out["verbs"] = set(data["verbs"])
     loans |= simple_words(data, known, nouns, heads, {w for d in out["m"].values() for w in d})
@@ -428,6 +441,18 @@ def _er_base(stem: str, lemmas: set[str]) -> str | None:
         if back in lemmas:
             return back
     return None
+
+
+def _feminine_base(stem: str, nouns: dict[str, str], lemmas: set[str]) -> str | None:
+    """The noun a feminine form is made from: anwält -> anwalt (not the plural
+    Anwälte), kolleg -> kollege. A noun with an entry of its own: not Benz|in."""
+    if len(stem) < 3:
+        return None
+    candidates = [stem, stem + "e"]
+    i = max(stem.rfind(u) for u in "äöü")
+    if i >= 0:
+        candidates.insert(0, stem[:i] + UMLAUT_BACK[stem[i]] + stem[i + 1 :])
+    return next((c for c in candidates if c in nouns and c in lemmas), None)
 
 
 def simple_words(data: dict, known: set[str], nouns: dict[str, str], heads: Counter, structured: set[str]) -> set[str]:

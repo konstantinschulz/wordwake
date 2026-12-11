@@ -115,6 +115,7 @@
   placeholder="Welches Wort?"
   onSubmit={(text) => void submit(text)}
   onStart={start}
+  waiting={!puzzle}
   {onCancel}
 >
   {#snippet hint()}

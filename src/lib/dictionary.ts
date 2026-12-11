@@ -18,6 +18,8 @@ export interface Entry {
    * (Bankkonten). Counts when typed; the word chain does not suggest it.
    */
   unlisted?: true;
+  /** Other gender forms shown with a suggestion: Staatsanwalt · Staatsanwältin. */
+  variants?: string[];
 }
 
 /**

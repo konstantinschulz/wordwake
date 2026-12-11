@@ -225,7 +225,7 @@
           {#each continuations.filter((m) => visible(m.word)) as m (m.word)}
             <li>
               <button class="chip tier-{m.tier}" onclick={() => open(m.word, [`Vorschlag nach ${round.open}`])}
-                >{m.word}</button
+                >{[m.word, ...(m.variants ?? [])].join(' · ')}</button
               >
             </li>
           {/each}

@@ -14,6 +14,8 @@ export const feedback = (kind: Feedback['kind'], text: string): Feedback => ({ k
 
 export class RoundClock {
   phase: Phase = $state('ready');
+  /** Running, but held while the next task loads (a new start word). */
+  paused = $state(false);
   remaining = $state(0);
   readonly total: number;
 
@@ -43,7 +45,25 @@ export class RoundClock {
   start() {
     if (this.phase !== 'ready') return;
     this.phase = 'running';
-    this.#endAt = performance.now() + this.total;
+    this.#run();
+  }
+
+  /** Holds the time; resume() goes on with what was left. */
+  pause() {
+    if (this.phase !== 'running' || this.paused) return;
+    this.remaining = Math.max(0, this.#endAt - performance.now());
+    this.paused = true;
+    clearInterval(this.#timer);
+  }
+
+  resume() {
+    if (this.phase !== 'running' || !this.paused) return;
+    this.paused = false;
+    this.#run();
+  }
+
+  #run() {
+    this.#endAt = performance.now() + this.remaining;
     this.#timer = setInterval(() => {
       this.remaining = Math.max(0, this.#endAt - performance.now());
       if (this.remaining === 0) this.finish();
@@ -53,6 +73,7 @@ export class RoundClock {
   finish() {
     if (this.phase === 'done') return;
     this.phase = 'done';
+    this.paused = false;
     clearInterval(this.#timer);
     this.#onEnd();
   }

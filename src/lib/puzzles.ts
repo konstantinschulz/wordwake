@@ -178,16 +178,67 @@ export async function newChainStart(exclude: Set<string>): Promise<string> {
  * Mauermann, "selten: Maurer").
  */
 export async function chainSuggestions(link: string, exclude: Set<string>, count = 6): Promise<Entry[]> {
-  const out: Entry[] = [];
-  for (const c of (await continuationCandidates(link, exclude)).slice(0, 200)) {
-    if ((await checkChainStep(c.word, link)).ok) out.push(c);
-    if (out.length >= count) break;
+  // Staatsanwalt and Staatsanwältin are one word: one suggestion with both
+  // forms, and none if either is in the chain already.
+  const done = new Set(exclude);
+  for (const word of exclude) {
+    const base = await genderBase(word);
+    if (base) done.add(base);
   }
-  return out;
+  const groups = new Map<string, Entry>();
+  for (const c of (await continuationCandidates(link, exclude)).slice(0, 200)) {
+    const lower = c.word.toLowerCase();
+    const key = (await genderBase(lower)) ?? lower;
+    if (done.has(key)) continue;
+    const group = groups.get(key);
+    if (group && group.variants?.includes(c.word)) continue;
+    if (!(await checkChainStep(c.word, link)).ok) continue;
+    if (!group) {
+      if (groups.size >= count) break;
+      groups.set(key, { ...c });
+    } else if (key === lower) {
+      // The base form leads, the other form follows it: Staatsanwalt · Staatsanwältin.
+      groups.set(key, { ...c, variants: [group.word, ...(group.variants ?? [])] });
+    } else {
+      groups.set(key, { ...group, variants: [...(group.variants ?? []), c.word] });
+    }
+  }
+  return [...groups.values()];
+}
+
+/**
+ * The word a feminine form is made from: Staatsanwältin -> staatsanwalt,
+ * Kollegin -> kollege, Lehrerin -> lehrer. From Wiktionary ("Movierung"), or
+ * for words it does not describe, the common pattern -er|in. Not Termin
+ * (no Term|in) or Benzin.
+ */
+async function genderBase(lower: string): Promise<string | undefined> {
+  if (!lower.endsWith('in') || lower.endsWith('innen') || lower.length < 6) return undefined;
+  const stem = lower.slice(0, -2);
+  const known = await structure(lower);
+  if (known?.kind === 'derived') {
+    const base = known.base.toLowerCase();
+    const fold = (w: string) => w.replace(/ä/g, 'a').replace(/ö/g, 'o').replace(/ü/g, 'u');
+    return fold(base) === fold(stem) || base === stem + 'e' ? base : undefined;
+  }
+  if (known || !stem.endsWith('er')) return undefined;
+  const entry = await find(stem);
+  return entry && isNoun(entry.word) ? stem : undefined;
 }
 
 /** Familiar nouns that start like a continuation of `link`, the most familiar first; not checked yet. */
 async function continuationCandidates(link: string, exclude: Set<string>): Promise<Entry[]> {
+  const base = await genderBase(link.toLowerCase());
+  if (!base) return candidatesFor(link, exclude);
+  // After a feminine form also what starts with the base form (Anwältin -> Anwaltskanzlei).
+  const [own, other] = await Promise.all([candidatesFor(link, exclude), candidatesFor(base, exclude)]);
+  const seen = new Set(own.map((e) => e.word));
+  return [...own, ...other.filter((e) => !seen.has(e.word))].sort(
+    (a, b) => a.tier - b.tier || a.word.length - b.word.length,
+  );
+}
+
+async function candidatesFor(link: string, exclude: Set<string>): Promise<Entry[]> {
   const lower = link.toLowerCase();
   const heads = linkForms(link).map((f) => f.head);
   const { entries, byLower, listed } = await loadLetter(fileLetter(lower));
@@ -227,10 +278,10 @@ async function continuationCandidates(link: string, exclude: Set<string>): Promi
  */
 export async function isDeadEnd(link: string, exclude: Set<string>): Promise<boolean> {
   const candidates = await continuationCandidates(link, exclude);
-  const lower = link.toLowerCase();
+  const firsts = new Set([link.toLowerCase(), (await genderBase(link.toLowerCase())) ?? '']);
   for (const c of candidates) {
     const word = await structure(c.word.toLowerCase());
-    if (word?.kind === 'compound' && word.first.toLowerCase() === lower && isNoun(word.head)) return false;
+    if (word?.kind === 'compound' && firsts.has(word.first.toLowerCase()) && isNoun(word.head)) return false;
   }
   for (const c of candidates.slice(0, 15)) {
     if ((await checkChainStep(c.word, link)).ok) return false;
@@ -320,6 +371,31 @@ export async function checkChainStep(
   /** Words the player confirmed earlier (normalized form -> spelling). */
   ownWords: Record<string, string> = {},
 ): Promise<ChainStep> {
+  let step = await checkStep(input, link, ownWords);
+  // After a feminine form, compounds start with the base form: Anwältin ->
+  // Anwaltskanzlei, Lehrerin -> Lehrerzimmer.
+  const base = step.ok ? undefined : await genderBase(link.toLowerCase());
+  if (base) {
+    const other = await checkStep(input, (await find(base))?.word ?? base, ownWords);
+    if (other.ok) step = other;
+  }
+  return step.ok ? keepGender(step, normalize(input)) : step;
+}
+
+/**
+ * The next link in the form the player typed: Staatsanwältin -> Anwältin
+ * (Wiktionary describes it as formed from Staatsanwalt, whose head is Anwalt).
+ */
+async function keepGender(step: ChainStep & { ok: true }, lower: string): Promise<ChainStep> {
+  if (!(await genderBase(lower))) return step;
+  const fold = (w: string) => w.replace(/ä/g, 'a').replace(/ö/g, 'o').replace(/ü/g, 'u');
+  const at = fold(lower).lastIndexOf(fold(step.next.toLowerCase()));
+  if (at <= 0) return step;
+  const entry = await find(lower.slice(at));
+  return entry && isNoun(entry.word) && (await genderBase(lower.slice(at))) ? { ...step, next: entry.word } : step;
+}
+
+async function checkStep(input: string, link: string, ownWords: Record<string, string>): Promise<ChainStep> {
   const lower = normalize(input);
   if (!/^[a-zäöüß]+$/.test(lower)) return { ok: false, reason: 'unknown' };
   const forms = linkForms(link).filter((f) => lower.startsWith(f.head));
@@ -550,6 +626,9 @@ async function startsWithLink(
       for (const e of f.elements) {
         const rest = lower.slice(f.head.length + e.length);
         if (!lower.startsWith(f.head + e) || rest.length < 3) continue;
+        // A verb ends in a verb (Berg|steigen), not in a short word that
+        // happens to end like one: gründen is no Grün + "den" (Gründung).
+        if (/(en|ern|eln)$/.test(lower) && rest.length < 5) continue;
         const entry = await find(rest);
         // Three letters only for an everyday word (Arbeit|s|los), else it is
         // chance: Mus|chi is no part of Muschi.
