@@ -6,7 +6,7 @@ checked against SHA-256 sums, so every build produces the same word files):
   * enz/german-wordlist (CC0): which words are valid, with correct capitalisation.
   * hermitdave/FrequencyWords, de_full 2018 (CC BY-SA 4.0): how common a word is.
 Plus the German Wiktionary (CC BY-SA 4.0) for how words are built
-(tools/wiktionary.py): always the newest finished dump, checked against the
+(tools/wiktionary.py), and for the nouns the word list lacks (Rabattaktion): always the newest finished dump, checked against the
 SHA-1 Wikimedia lists for it; see wiktionary_dump().
 
 public/words/ is not tracked in git: `npm run build` runs this script first.
@@ -210,16 +210,42 @@ def attested_compounds(
     profiles: dict[str, Counter],
     names: set[str],
     heads: Counter,
+    listed: set[str],
 ) -> list[str]:
-    """Compounds from the subtitle corpus (seen at least twice) that the word
-    list lacks but that split into a first part + a known noun. The first part
-    is a noun in a usual form (Putzer|fisch, Socke|n|schublade, Sprach|kurs)
-    or the stem of a common verb (Putz|lappen); names from films do not pass
-    (Klinkhammer: "Klink-" is no usual form of Klinke, klinken is rare).
-    A short noun at the end must end other compounds too (at least HEAD_MIN in
-    Wiktionary): names and words run together end in anything (Mus|set,
-    Mus|grave, Muss|jetzt), real compounds in nouns that form compounds. Long
-    ones are compounds themselves and seldom end others (Männer|schlafzimmer)."""
+    """Compounds from the subtitle corpus (seen at least twice) that the
+    vocabulary (listed) lacks but that split into known words: see
+    compound_test()."""
+    is_compound = compound_test(words_path, tiers, profiles, names, heads)
+    out = []
+    with freq_path.open(encoding="utf-8") as f:
+        for line in f:
+            parts = line.split()
+            if len(parts) != 2 or int(parts[1]) < 2:
+                continue
+            word = parts[0]
+            if ATTESTED.match(word) and word not in listed and is_compound(word):
+                out.append(word)
+    return out
+
+
+def compound_test(
+    words_path: Path,
+    tiers: dict[str, int],
+    profiles: dict[str, Counter],
+    names: set[str],
+    heads: Counter,
+):
+    """Whether a lower-case word splits into a first part + a known noun.
+    The first part is a noun in a usual form (Putzer|fisch, Socke|n|schublade,
+    Sprach|kurs) or the stem of a common verb (Putz|lappen); names from films
+    do not pass (Klinkhammer: "Klink-" is no usual form of Klinke, klinken is
+    rare). A short noun at the end must end other compounds too (at least
+    HEAD_MIN in Wiktionary): names and words run together end in anything
+    (Mus|set, Mus|grave, Muss|jetzt), real compounds in nouns that form
+    compounds. Long ones are compounds themselves and seldom end others
+    (Männer|schlafzimmer). The parts come from the word list alone
+    (words_path): the many rare nouns Wiktionary adds would split names and
+    run-together words (Dahl|art, Fin|haut)."""
     with words_path.open(encoding="utf-8") as f:
         source = [line.strip() for line in f if line.strip()]
     known = {w.lower() for w in source}
@@ -240,23 +266,15 @@ def attested_compounds(
         # Without the final -e, only where that is usual: Sprach|kurs, Hilf|s|mittel.
         return head + "e" in nouns and link in ("", "s") and profiles.get(head, Counter())[link] >= 5
 
-    out = []
-    with freq_path.open(encoding="utf-8") as f:
-        for line in f:
-            parts = line.split()
-            if len(parts) != 2 or int(parts[1]) < 2:
-                continue
-            word = parts[0]
-            if not ATTESTED.match(word) or word in known or word.capitalize() in names:
-                continue
-            if word.endswith(NAME_ENDINGS):
-                continue
-            if any(
-                splits(word, i, nouns, first_part, tiers) and (heads[word[i:]] >= HEAD_MIN or len(word) - i >= LONG_TAIL)
-                for i in range(3, len(word) - 2)
-            ):
-                out.append(word)
-    return out
+    def is_compound(word: str) -> bool:
+        if word.capitalize() in names or word.endswith(NAME_ENDINGS):
+            return False
+        return any(
+            splits(word, i, nouns, first_part, tiers) and (heads[word[i:]] >= HEAD_MIN or len(word) - i >= LONG_TAIL)
+            for i in range(3, len(word) - 2)
+        )
+
+    return is_compound
 
 
 # Suffixes that are also nouns: Wissen|schaft and Bäcker|ei are derivations,
@@ -522,6 +540,43 @@ def attested_structure(words: list[str], dump: Path, structure: dict) -> None:
             structure["e"][letter].append(word)
 
 
+def with_wiktionary_nouns(words_path: Path, dump: Path) -> Path:
+    """The word list plus every German noun Wiktionary has an entry for, with
+    its forms: the word list lacks many everyday compounds (Rabattaktion,
+    Sonntagsspaziergang, Glücksschwein). Names stay out, as in the word
+    list. A noun the list only has in lower case replaces it if compounds end
+    in it (die Schließe, besides "schließe" from schließen): see adds()."""
+    merged = words_path.with_name(f"{words_path.stem}+wiktionary.txt")
+    with words_path.open(encoding="utf-8") as f:
+        source = [line.strip() for line in f if line.strip()]
+    known = set(source)
+    data = morphology(dump)
+    # Not a word that is also a name (Anna, a coin; Tommy, a soldier; Maria,
+    # plural of Mare): the subtitles count the name, so it would seem common.
+    proper = set(data["proper"])
+    lower = {w.lower() for w in known}
+    converted = set(data["converted"]) | set(data["verbs"])
+    heads = Counter(head.lower() for _, head in data["compounds"].values())
+
+    def adds(noun: str) -> bool:
+        if not noun[:1].isupper() or noun in known or noun in proper:
+            return False
+        key = noun.lower()
+        if key not in lower:
+            return True
+        # The list has it in lower case only: the noun replaces that spelling
+        # where compounds end in it (Buch|schließe -> Schließe, Wein|lese ->
+        # Lese), not where the lower-case word comes first (werden, gegen,
+        # klicken, der Gebildete).
+        lemma = data["forms"].get(key, key)
+        return heads[lemma] > 0 and lemma not in converted and key not in converted
+
+    extra = sorted({n for n in data["nouns"] if adds(n)})
+    merged.write_text("\n".join(source + extra) + "\n", encoding="utf-8")
+    print(f"{len(extra)} nouns from Wiktionary added to the word list")
+    return merged
+
+
 def main() -> None:
     if "--newest-dump" in sys.argv[1:]:
         url, _ = _newest_dump(os.environ.get("WIKTIONARY_DUMP"))
@@ -531,7 +586,8 @@ def main() -> None:
         (OUT / f"{c}.json").exists() for c in "abcdefghijklmnopqrstuvwxyz"
     ):
         return
-    words_path = fetch(WORDS, "german-wordlist.txt")
+    wordlist_path = fetch(WORDS, "german-wordlist.txt")
+    words_path = with_wiktionary_nouns(wordlist_path, wiktionary_dump())
     freq_path = fetch(FREQ, "de_full.txt")
     tiers, in_subtitles = zipf_tiers(freq_path)
     blocked_exact, blocked_prefixes = load_blocklist()
@@ -544,9 +600,24 @@ def main() -> None:
         if common:
             profiles[FOLD.get(head[0], head[0])][head] = ",".join(f"{link}:{n}" for link, n in common)
     attested: dict[str, list[str]] = defaultdict(list)
-    for word in attested_compounds(words_path, freq_path, tiers, raw_profiles, names, structure["heads"]):
+    with words_path.open(encoding="utf-8") as f:
+        listed = {line.strip().lower() for line in f if line.strip()}
+    for word in attested_compounds(wordlist_path, freq_path, tiers, raw_profiles, names, structure["heads"], listed):
         attested[FOLD.get(word[0], word[0])].append(word)
     attested_structure([w for ws in attested.values() for w in ws], wiktionary_dump(), structure)
+    # Nouns only Wiktionary has (not the word list): their count in the
+    # subtitles is theirs only if they are visibly German compounds, by
+    # Wiktionary (Apfel|kuchen) or by their parts (Riesen|fehler). Otherwise it
+    # is mostly that of an English word or a name spelled alike (Over, Prison,
+    # Lloyd): such words count when typed, but are rare for the app.
+    with wordlist_path.open(encoding="utf-8") as f:
+        in_wordlist = {line.strip().lower() for line in f if line.strip()}
+    is_compound = compound_test(wordlist_path, tiers, raw_profiles, names, structure["heads"])
+    for key in listed - in_wordlist:
+        lemma = structure["l"][FOLD.get(key[0], key[0])].get(key, key)
+        if (key in tiers or key in in_subtitles) and lemma not in structure["m"][FOLD.get(lemma[0], lemma[0])] and not is_compound(key):
+            tiers.pop(key, None)
+            in_subtitles.discard(key)
 
     lemmas = structure["lemmas"]
     # Nouns that end compounds, for the word chain's reading of words Wiktionary

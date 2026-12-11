@@ -16,7 +16,11 @@ From every German noun entry in a pages-articles dump this reads:
   * nouns whose pronunciation has no secondary stress: compounds have one on
     their head (Haustür ˈhaʊ̯sˌtyːɐ̯), simple words do not (Polster ˈpɔlstɐ),
   * the German verbs, for nominalised verbs: Rad|fahren ends in "fahren",
-    Mut|maßen in no verb.
+    Mut|maßen in no verb,
+  * every German noun with its inflected forms, as spelled: the word list
+    lacks many compounds (Rabattaktion, Sonntagsspaziergang). Old spellings
+    (Fluß, Schiffahrt) have no noun section of their own and stay out, and
+    so do nouns that are also names (Aachen, Afrika, Abel).
 
 Reading the whole dump takes a few minutes, so the result is cached next to
 the dump in tools/.cache/ and only rebuilt when the dump or FORMAT changes.
@@ -29,7 +33,7 @@ import unicodedata
 from pathlib import Path
 
 # Bump when the extraction below changes, to rebuild the cache.
-FORMAT = 12
+FORMAT = 16
 
 LINK = re.compile(r"\[\[([^\]|#]+)(?:\|[^\]]*)?\]\]")
 COMPOUND = re.compile(r"[Kk]ompositum|zusammengesetzt|Zusammensetzung")
@@ -69,6 +73,8 @@ NOUN_SECTION = "=== {{Wortart|Substantiv|Deutsch}}"
 NAME = re.compile(r"\{\{Wortart\|(Nachname|Vorname)\|Deutsch\}\}")
 PLACE = re.compile(r"\{\{Wortart\|Toponym\|Deutsch\}\}")
 VERB_SECTION = "=== {{Wortart|Verb|Deutsch}}"
+# A noun section that is also a name of some kind: Aachen, Afrika, Abel.
+PROPER = re.compile(r"\{\{Wortart\|(Toponym|Eigenname|Vorname|Nachname|Göttername|Bauwerksname|Straßenname|Abkürzung)\|")
 IPA = re.compile(r"\{\{Lautschrift\|([^}]*)\}\}")
 # Labels on a meaning that make a word a poor suggestion: Mauermann, "selten: Maurer".
 RARE_LABEL = re.compile(r"\b(selten|veraltet|veraltend|regional|landschaftlich|mundartlich|dialektal)\b")
@@ -181,6 +187,8 @@ def _read_entry(title: str, text: str, out: dict) -> None:
     # Only a name (Merkel, Mettmann), not also a word (Hausmann, Wagner).
     if headers and all(NAME.search(h) for h in headers):
         out["names"].append(title)  # as spelled: "Lang" is a name, "lang" a word
+    if any(PROPER.search(h) for h in headers):
+        out["proper"].append(title)
     if any(PLACE.search(h) for h in headers):
         out["places"].append(title.lower())
     if any(("=== " + h).startswith(VERB_SECTION) for h in headers):
@@ -188,12 +196,23 @@ def _read_entry(title: str, text: str, out: dict) -> None:
     for sub, header in zip(subs, headers):
         if not ("=== " + sub).startswith(NOUN_SECTION) or NAME.search(header):
             continue
+        common = not PROPER.search(header)
+        # Nominalised adjectives and verbs: der Gebildete, das Klicken, das Miteinander.
+        herkunft = re.search(r"\{\{Herkunft\}\}\n((?::.*\n?)+)", sub)
+        if "adjektivische Deklination" in header or (
+            herkunft and re.search(r"Substantivierung|substantiviert|Konversion|Nominalisierung", herkunft.group(1))
+        ):
+            out["converted"].append(title.lower())
+        if common:
+            out["nouns"].append(title)
         table = re.search(r"\{\{Deutsch Substantiv Übersicht(.*?)\n\}\}", sub, re.S)
         if table:
             for form in re.findall(r"\|[^=|\n]*(?:Singular|Plural)[^=|\n]*=([^\n|]*)", table.group(1)):
                 form = form.strip()
                 if form and form != title and re.fullmatch(r"[A-Za-zÄÖÜäöüß]+", form):
                     out["forms"].setdefault(form.lower(), title.lower())
+                    if common:
+                        out["nouns"].append(form)
         meaning = re.search(r"\{\{Bedeutungen\}\}\n:\[1\]([^\n]*)", sub)
         labels = LABELS.findall(meaning.group(1).split("[[", 1)[0]) if meaning else []
         if any(RARE_LABEL.search(a or b) for a, b in labels):
@@ -220,7 +239,7 @@ def _read_entry(title: str, text: str, out: dict) -> None:
 def _extract(dump: Path) -> dict:
     out: dict = {
         "compounds": {}, "derived": {}, "loans": [], "rare": [], "names": [], "forms": {}, "formed": {},
-        "places": [], "verbs": [], "flat": [],
+        "places": [], "verbs": [], "flat": [], "nouns": [], "proper": [], "converted": [],
     }
     title, lines, in_text = "", [], False
     with bz2.open(dump, "rt", encoding="utf-8") as f:
@@ -242,7 +261,9 @@ def _extract(dump: Path) -> dict:
 def morphology(dump: Path) -> dict:
     """{"compounds": {lemma: (first, head)}, "derived": {lemma: base}, "loans": [lemma],
     "rare": [lemma], "names": [name], "forms": {form: lemma}, "formed": {word: base},
-    "places": [place], "verbs": [verb], "flat": [noun without secondary stress]},
+    "places": [place], "verbs": [verb], "flat": [noun without secondary stress],
+    "nouns": [every noun and its forms, as spelled], "proper": [titles that are also names, as spelled],
+    "converted": [nominalised adjectives and verbs]},
     all with lower-case keys
     except names, which keep their spelling."""
     cache = dump.with_name(f"{dump.name}.morphology-v{FORMAT}.json")

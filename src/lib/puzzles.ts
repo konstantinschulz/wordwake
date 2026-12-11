@@ -180,22 +180,24 @@ export async function newChainStart(exclude: Set<string>): Promise<string> {
 export async function chainSuggestions(link: string, exclude: Set<string>, count = 6): Promise<Entry[]> {
   // Staatsanwalt and Staatsanwältin are one word: one suggestion with both
   // forms, and none if either is in the chain already.
-  const done = new Set(exclude);
-  for (const word of exclude) {
-    const base = await genderBase(word);
-    if (base) done.add(base);
-  }
+  // Words from one root are no new idea either: after Gedankenleser no
+  // Gedankenlesen, and of Farbfernsehen and Farbfernseher only one.
+  const done = new Set<string>();
+  for (const word of exclude) done.add(root((await genderBase(word)) ?? word));
   const groups = new Map<string, Entry>();
+  const roots = new Map<string, string>();
   for (const c of (await continuationCandidates(link, exclude)).slice(0, 200)) {
     const lower = c.word.toLowerCase();
     const key = (await genderBase(lower)) ?? lower;
-    if (done.has(key)) continue;
+    const family = root(key);
+    if (done.has(family) || (roots.has(family) && roots.get(family) !== key)) continue;
     const group = groups.get(key);
     if (group && group.variants?.includes(c.word)) continue;
     if (!(await checkChainStep(c.word, link)).ok) continue;
     if (!group) {
       if (groups.size >= count) break;
       groups.set(key, { ...c });
+      roots.set(family, key);
     } else if (key === lower) {
       // The base form leads, the other form follows it: Staatsanwalt · Staatsanwältin.
       groups.set(key, { ...c, variants: [group.word, ...(group.variants ?? [])] });
@@ -204,6 +206,16 @@ export async function chainSuggestions(link: string, exclude: Set<string>, count
     }
   }
   return [...groups.values()];
+}
+
+/**
+ * A word without the endings that make a doer, an action or a verb of the
+ * same root: gedankenleser, gedankenlesen -> gedankenles; farbfernseher,
+ * farbfernsehen -> farbfernseh.
+ */
+function root(lower: string): string {
+  const stem = lower.replace(/(ung|er|en|e|n)$/, '');
+  return stem.length >= 4 ? stem : lower;
 }
 
 /**
@@ -439,8 +451,15 @@ async function checkStep(input: string, link: string, ownWords: Record<string, s
       const next = await nextLink(tail);
       // Without Wiktionary, a word is only taken for a compound if it ends in
       // a noun that ends compounds: Mus|topf, not Mus|tang or Pol|ster. The
-      // player's own words count as they were confirmed.
-      if (!next || (!own && !(await endsCompounds(next.word.toLowerCase())))) continue;
+      // player's own words count as they were confirmed. A word of the
+      // dictionary may also end in a rarer familiar noun right after the link
+      // (Dorf|anger, Schimmel|spore): words that only look like compounds
+      // (Mustang, Polster) are known as simple words, names are no words, and
+      // compounds from the subtitles passed this test when the word files
+      // were built.
+      if (!next) continue;
+      const plain = element === '' && !dropped && tail.length >= 4 && next.tier <= 3;
+      if (!own && !plain && !(await endsCompounds(next.word.toLowerCase()))) continue;
       const usual = await linkingCount(head, element);
       if (!best || usual > best.usual || (usual === best.usual && next.tier < best.next.tier)) {
         best = { next, usual };
@@ -593,7 +612,11 @@ async function typedHead(lower: string, front: string, head: string): Promise<En
 function firstIsLink(first: string, link: string): boolean {
   const lower = first.toLowerCase();
   if (lower === link) return true;
-  return first[0] !== first[0].toUpperCase() && lower.replace(/e?n$/, '') === link;
+  // A verb by its stem: Spiel|platz (spielen) after "Spiel", Deck|mantel
+  // (decken) after "Decke" as Deck|farbe, Sprach|test; not Baller|mann (ballern) after "Ball".
+  if (first[0] === first[0].toUpperCase()) return false;
+  const stem = lower.replace(/e?n$/, '');
+  return stem === link || (link.endsWith('e') && stem === link.slice(0, -1));
 }
 
 /** Whether `front`, the word before its head, is the link with a linking element. */

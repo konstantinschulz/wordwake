@@ -234,6 +234,35 @@ describe('Wortkette', () => {
     expect((await chainSuggestions('Klinke', new Set())).map((e) => e.word)).toContain('Klinkenputzer');
   });
 
+  it('nimmt seltenere Grundwörter direkt nach dem Glied an', async () => {
+    expect(await checkChainStep('Dorfanger', 'Dorf')).toMatchObject({ ok: true, next: 'Anger' });
+    // Only the plural is in the subtitles; the singular counts as well.
+    expect(await checkChainStep('Schimmelsporen', 'Schimmel')).toMatchObject({ ok: true });
+    expect(await checkChainStep('Schimmelspore', 'Schimmel')).toMatchObject({ ok: true, next: 'Spore' });
+  });
+
+  it('nimmt Komposita mit dem Verbstamm an, der wie das Glied ohne -e lautet', async () => {
+    // Deckmantel is formed from decken, like Deckfarbe; Deck- is also Decke without -e.
+    expect(await checkChainStep('Deckmantel', 'Decke')).toMatchObject({ ok: true, next: 'Mantel' });
+    expect(await checkChainStep('Deckfarbe', 'Decke')).toMatchObject({ ok: true, next: 'Farbe' });
+  });
+
+  it('schlägt keine Wörter derselben Wurzel vor', async () => {
+    const after = (await chainSuggestions('Gedanke', new Set(['gedankenleser']), 20)).map((e) => e.word);
+    expect(after.length).toBeGreaterThanOrEqual(6);
+    expect(after).not.toContain('Gedankenlesen');
+    for (const link of ['Farbe', 'Gedanke', 'Haus', 'Zeit']) {
+      const words = (await chainSuggestions(link, new Set(), 20)).map((e) => e.word.toLowerCase());
+      const roots = words.map((w) => w.replace(/(ung|er|en|e|n)$/, ''));
+      expect(new Set(roots).size, words.join(', ')).toBe(words.length);
+      expect(words.includes('farbfernsehen') && words.includes('farbfernseher')).toBe(false);
+    }
+  });
+
+  it('nimmt Komposita an, die nur das Wiktionary kennt', async () => {
+    expect(await checkChainStep('Rabattaktion', 'Rabatt')).toMatchObject({ ok: true, next: 'Aktion' });
+  });
+
   it('zählt bestätigte eigene Wörter', async () => {
     const own = { hauskatzenfutter: 'Hauskatzenfutter', planstatt: 'Planstatt' };
     expect(await checkChainStep('Hauskatzenfutter', 'Haus', own)).toMatchObject({
@@ -287,9 +316,22 @@ describe('Wortkette', () => {
 describe('Anfangsbuchstabe und Wortanfang', () => {
   it('zählt nur belegte Zusammensetzungen, die nicht im Wörterbuch stehen', async () => {
     expect(await lookup('Sockenschublade')).toMatchObject({ status: 'compound', word: 'Sockenschublade' });
-    expect(await lookup('Putzerfisch')).toMatchObject({ status: 'compound' });
+    expect(await lookup('Salatteller')).toMatchObject({ status: 'compound' });
     expect(await lookup('Planstatt')).toEqual({ status: 'unknown' });
     expect(await lookup('Hauskatzenfutter')).toEqual({ status: 'unknown' });
+  });
+
+  it('kennt die Substantive aus dem Wiktionary, die in der Wortliste fehlen', async () => {
+    for (const word of ['Rabattaktion', 'Rabattaktionen', 'Sonntagsspaziergang', 'Glücksschwein']) {
+      expect((await lookup(word)).status, word).toBe('word');
+    }
+    // Not old spellings, names or places that Wiktionary also lists as nouns.
+    for (const word of ['Fluß', 'Schiffahrt', 'Aachen']) {
+      expect(await lookup(word), word).toEqual({ status: 'unknown' });
+    }
+    // English words and names spelled alike count, but the subtitles' count is theirs.
+    expect((await find('over'))?.tier).toBe(4);
+    expect((await find('apfelkuchen'))?.tier).toBeLessThanOrEqual(3);
   });
 });
 

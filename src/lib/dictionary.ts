@@ -190,8 +190,16 @@ export async function splitCompound(lower: string, depth = 0): Promise<string[] 
 export async function isAttested(lower: string): Promise<boolean> {
   const letter = fileLetter(lower);
   if (!LETTERS.includes(letter)) return false;
-  return (await loadLetter(letter)).attested.has(lower);
+  const { attested } = await loadLetter(letter);
+  if (attested.has(lower)) return true;
+  // The subtitles may only have the plural or the singular: Schimmelsporen
+  // makes Schimmelspore a word too, if it splits into known words itself.
+  const other = NUMBER_ENDINGS.flatMap((e) => [lower + e, ...(lower.endsWith(e) ? [lower.slice(0, -e.length)] : [])]);
+  return other.some((w) => attested.has(w)) && (await splitCompound(lower)) !== null;
 }
+
+/** Endings between the singular and plural of a noun: Spore|n, Kurs|e, Auto|s. */
+const NUMBER_ENDINGS = ['n', 'en', 'e', 's', 'er'];
 
 /**
  * Whether the word list has compounds that start with `head` as it is spelled
