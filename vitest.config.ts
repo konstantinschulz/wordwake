@@ -5,7 +5,7 @@ import { defineConfig } from 'vitest/config';
 // Browser tests live in tests/ and run with Playwright.
 export default defineConfig({
   test: {
-    include: ['src/**/*.test.ts'],
+    include: ['src/**/*.test.ts', 'worker/**/*.test.ts'],
     environment: 'node',
   },
 });

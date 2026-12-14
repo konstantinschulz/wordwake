@@ -33,11 +33,13 @@ Nach- und Vornamen zählen nicht (Merkel, Klinkhammer). Wörter, die auch etwas 
 - **Nach der Runde:** Neue Abzeichen und ein neuer Wachheitsgrad erscheinen dort.
 
 **Erinnerung** (freiwillig, unter „Verlauf, Sicherung & Info“): Nach 5 Tagen ohne Runde meldet sich Wordwake einmal mit einem kleinen Witz oder einer Wortkuriosität. Danach erst wieder nach der nächsten Pause.
-- **Kein Server:** Der Browser weckt den Service Worker ab und zu (Periodic Background Sync). Er zeigt die Mitteilung selbst, wenn die letzte Runde lange genug her ist.
+- **Ausgeschaltet** ist sie, bis man sie selbst einschaltet. Dann bleibt alles still, und kein Server erfährt etwas.
+- **Ohne Server, wo es geht:** Der Browser weckt den Service Worker ab und zu (Periodic Background Sync). Er zeigt die Mitteilung selbst, wenn die letzte Runde lange genug her ist.
+- **Mit Erinnerungsdienst, wo nötig (optional):** Safari auf iPhone und iPad (Home-Bildschirm-App, ab iOS 16.4) und Firefox können das nicht selbst. Für sie gibt es einen kleinen Cloudflare Worker in `worker/` (Web Push). Er kennt nur die Push-Adresse des Geräts und das Datum der letzten Runde. Einmal täglich prüft er mit derselben Logik, ob eine Erinnerung fällig ist, und schickt dann eine leere Push-Nachricht. Den Witz sucht der Service Worker selbst aus. Beim Ausschalten vergisst der Dienst das Gerät, ebenso wenn der Push-Dienst meldet, dass es die Adresse nicht mehr gibt. Einrichten: [worker/README.md](worker/README.md). Ohne die Variablen `PUSH_URL` und `VAPID_PUBLIC_KEY` baut die App ohne den Dienst und erwähnt ihn nicht.
 - **Daten für den Service Worker:** Den Zeitpunkt der letzten Runde legt die App im Cache `wordwake-meta` ab, weil der Service Worker localStorage nicht lesen kann.
 - **Gemeinsame Logik:** Entscheidung und Witze stehen in `src/lib/reminder.js`. Die App importiert die Datei, der Build fügt sie in `sw.js` ein.
-- **Verfügbarkeit:** Das geht in Chrome und Edge auf Android, wenn die App installiert ist. Safari (iPhone) und Firefox können es ohne Push-Server nicht, dort erklärt die App das statt eines Schalters.
-- **Test:** `tests/progress.spec.ts` löst das Wecken über das DevTools-Protokoll aus. Er prüft, dass die Mitteilung einmal kommt, kein zweites Mal für dieselbe Pause und nie ohne Zustimmung.
+- **Verfügbarkeit:** Ohne Dienst geht es in Chrome und Edge auf Android, wenn die App installiert ist. Mit Dienst auch auf dem iPhone, in Firefox und in Chrome auf dem Desktop. Wo es nicht geht, erklärt die App das statt eines Schalters.
+- **Tests:** `tests/progress.spec.ts` löst das Wecken und eine Push-Nachricht über das DevTools-Protokoll aus. Er prüft, dass die Mitteilung einmal kommt, kein zweites Mal für dieselbe Pause und nie ohne Zustimmung. `worker/src/index.test.ts` prüft den Dienst: VAPID-Signatur, nur erlaubte Herkunft und Push-Dienste, eine Erinnerung pro Pause, Löschen verschwundener Geräte.
 
 **Eigene Sperrliste und Meldungen:** Nach der Runde lässt sich jedes Wort antippen, das die App angenommen oder vorgeschlagen hat:
 - **Soll ab jetzt nicht mehr gelten** sperrt es auf diesem Gerät. Es zählt dann in keinem Spiel mehr und wird nie vorgeschlagen, auch nicht als Rätselwort oder Kettenanfang. Unter „Verlauf, Sicherung & Info“ lässt sich die Sperre aufheben. Die Sperrliste kommt mit in die Sicherung.

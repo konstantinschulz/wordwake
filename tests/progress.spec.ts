@@ -24,8 +24,8 @@ test('Nach der ersten Runde gibt es ein Abzeichen, der Fortschritt steht auf dem
   await expect(page.getByRole('listitem', { name: 'Nachteule (noch offen)' })).toBeVisible();
 });
 
-/** Wakes the service worker as the browser would now and then: a periodic sync. */
-async function periodicSync(page: Page) {
+/** The service worker's registration, for sending it events through the DevTools protocol. */
+async function serviceWorker(page: Page) {
   const cdp = await page.context().newCDPSession(page);
   const registered = new Promise<string>((resolve) =>
     cdp.on('ServiceWorker.workerRegistrationUpdated', ({ registrations }) => {
@@ -33,7 +33,12 @@ async function periodicSync(page: Page) {
     }),
   );
   await cdp.send('ServiceWorker.enable');
-  const registrationId = await registered;
+  return { cdp, registrationId: await registered };
+}
+
+/** Wakes the service worker as the browser would now and then: a periodic sync. */
+async function periodicSync(page: Page) {
+  const { cdp, registrationId } = await serviceWorker(page);
   await cdp.send('ServiceWorker.dispatchPeriodicSyncEvent', {
     origin: new URL(page.url()).origin,
     registrationId,
@@ -90,4 +95,42 @@ test('Ohne eingeschaltete Erinnerung meldet sich Wordwake nie', async ({ page, c
   await periodicSync(page);
   await page.waitForTimeout(500);
   expect(await shown(page)).toHaveLength(0);
+});
+
+test('Eine Push-Nachricht vom Erinnerungsdienst (ohne Inhalt) zeigt einen Witz', async ({ page, context }) => {
+  await context.grantPermissions(['notifications']);
+  await page.goto('./');
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  // The push server decides when; the service worker only picks the joke.
+  const { cdp, registrationId } = await serviceWorker(page);
+  await cdp.send('ServiceWorker.deliverPushMessage', { origin: new URL(page.url()).origin, registrationId, data: '' });
+  await expect.poll(() => shown(page)).toHaveLength(1);
+  const [text] = await shown(page);
+  expect(text).not.toMatch(/vermiss|traurig|schade/i);
+});
+
+test('Ohne Erinnerungsdienst im Build gibt es auch keinen Hinweis darauf', async ({ page }) => {
+  await page.goto('./');
+  await page.getByRole('button', { name: /Verlauf, Sicherung/ }).click();
+  await expect(page.getByRole('heading', { name: 'Erinnerung' })).toBeVisible();
+  await expect(page.getByTestId('push-privacy')).toHaveCount(0);
+});
+
+test('Klappt das Einschalten nicht, ist die Meldung nicht grün wie ein Erfolg', async ({ page }) => {
+  // No permission for notifications: the browser says no.
+  await page.goto('./');
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  await page.getByRole('button', { name: /Verlauf, Sicherung/ }).click();
+  await page.getByRole('button', { name: 'Erinnerung einschalten' }).click();
+  const status = page.getByRole('status').filter({ hasText: 'Ohne Erlaubnis' });
+  await expect(status).toHaveClass(/\bwarn\b/);
+  const color = await status.evaluate((el) => getComputedStyle(el).color);
+  const ok = await page.evaluate(() => {
+    const probe = document.createElement('p');
+    probe.className = 'notice good';
+    document.body.append(probe);
+    return getComputedStyle(probe).color;
+  });
+  expect(color).not.toBe(ok);
+  await expect(page.getByRole('button', { name: 'Erinnerung einschalten' })).toBeVisible();
 });

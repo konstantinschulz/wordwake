@@ -5,7 +5,8 @@
   import type { Gains } from '../lib/progress';
   import { isChainMode, isSearchMode, isTongueMode, MODES, MANUAL_POINTS, TIER_LABEL } from '../lib/modes';
   import WordSheet from '../components/WordSheet.svelte';
-  import { DIRECT, reportContext, type SendResult } from '../lib/feedback';
+  import { DIRECT, reportContext, SEND_NOTICES, type SendResult } from '../lib/feedback';
+  import type { Notice } from '../lib/notice';
   import { chainSuggestions } from '../lib/puzzles';
   import { score, type ReportReason, type Report, type Round } from '../lib/storage';
 
@@ -81,7 +82,7 @@
 
   // Tapping a word opens a sheet to block or report it.
   let sheet: { word: string; context: string } | null = $state(null);
-  let sendMessage = $state('');
+  let sendMessage = $state<Notice | null>(null);
 
   const visible = (word: string) => !blocked.has(normalize(word));
 
@@ -107,18 +108,12 @@
     if (!sheet) return;
     onReport({ word: sheet.word, reason, context: sheet.context, date: new Date().toISOString(), ...(note ? { note } : {}) });
     sheet = null;
-    sendMessage = '';
+    sendMessage = null;
   }
 
   async function send() {
     const result = await onSend();
-    sendMessage = {
-      opened: 'Danke! Bitte schick das Formular noch ab.',
-      shared: 'Danke fürs Melden!',
-      copied: 'Text kopiert – schick ihn uns per Mail oder Messenger.',
-      cancelled: '',
-      failed: 'Das hat nicht geklappt.',
-    }[result];
+    sendMessage = SEND_NOTICES[result];
   }
 
   /** Wortkette: words confirmed here (saved for future chains, not added to this one). */
@@ -318,7 +313,7 @@
         <p>{reports === 1 ? '1 Meldung' : `${reports} Meldungen`} vorgemerkt.</p>
         <button class="btn ghost" onclick={send}>{DIRECT ? 'Jetzt senden' : 'Jetzt teilen'}</button>
       {/if}
-      {#if sendMessage}<p class="sent">{sendMessage}</p>{/if}
+      {#if sendMessage}<p class="sent notice {sendMessage.tone}">{sendMessage.text}</p>{/if}
     </section>
   {/if}
 
@@ -361,7 +356,7 @@
 
   .reports .sent {
     flex-basis: 100%;
-    color: var(--ok);
+    margin-top: 0;
   }
 
   button.chip {

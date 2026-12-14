@@ -9,6 +9,8 @@
   --faint: rgba(251, 244, 234, 0.08);
   --line: rgba(251, 244, 234, 0.14);
   --ok: #8fd3a8;
+  /* Warnings and things that did not work: warm, never alarming red. */
+  --warn: #f0a08a;
 
   --tier-1: #b9bbd6;
   --tier-2: #8fc3e8;
@@ -212,4 +214,22 @@ button:disabled {
     opacity: 0;
     transform: translateY(4px);
   }
+}
+
+/* A short message after an action: green when it worked, warm when it did
+   not (or needs something), plain when it only says what changed. */
+.notice {
+  margin-top: 10px;
+}
+
+.notice.good {
+  color: var(--ok);
+}
+
+.notice.warn {
+  color: var(--warn);
+}
+
+.notice.info {
+  color: var(--mist);
 }

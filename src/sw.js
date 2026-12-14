@@ -4,7 +4,8 @@
 //   * word lists (words/*.json): cached the first time they are fetched
 //   * page navigations: network first, so updates arrive, cache when offline
 //   * one gentle reminder after a break, if the player turned it on: the
-//     browser wakes the worker now and then (periodicsync), see reminder.js
+//     browser wakes the worker now and then (periodicsync), see reminder.js,
+//     or the optional push server sends an empty push (worker/)
 
 const APP_CACHE = 'wordwake-app-__APP_VERSION__';
 const WORDS_CACHE = 'wordwake-words-__WORDS_VERSION__';
@@ -80,14 +81,29 @@ async function remind() {
   const hit = await cache.match(META_URL);
   const meta = hit ? await hit.json() : undefined;
   if (!shouldRemind(meta, new Date())) return;
+  await show(cache, meta);
+}
+
+/** Shows a joke and notes the break it was for. */
+async function show(cache, meta) {
   const teaser = pickTeaser(Math.random());
   await self.registration.showNotification(teaser.title, {
     body: teaser.body,
     icon: './icons/icon-192.png',
     tag: SYNC_TAG,
   });
-  await cache.put(META_URL, new Response(JSON.stringify({ ...meta, remindedFor: meta.lastPlayed })));
+  if (meta?.lastPlayed) await cache.put(META_URL, new Response(JSON.stringify({ ...meta, remindedFor: meta.lastPlayed })));
 }
+
+// The push server decided it is time (it sends no data): pick a joke and show
+// it. Every push must show something, or Safari ends the subscription.
+self.addEventListener('push', (event) => {
+  event.waitUntil(
+    caches
+      .open(META_CACHE)
+      .then((cache) => cache.match(META_URL).then((hit) => (hit ? hit.json() : undefined)).then((meta) => show(cache, meta))),
+  );
+});
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();

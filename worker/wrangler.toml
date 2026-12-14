@@ -1,0 +1,28 @@
+# The optional push reminder (see README.md in this folder).
+name = "wordwake-push"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+
+# The app reaches the Worker at its workers.dev address (PUSH_URL). Preview
+# URLs for single versions are not needed: they would only be more addresses
+# with the same data behind them.
+workers_dev = true
+preview_urls = false
+
+# Once a day, in the late afternoon (German time), never at night.
+[triggers]
+crons = ["0 16 * * *"]
+
+[[kv_namespaces]]
+binding = "SUBSCRIPTIONS"
+# `npx wrangler kv namespace create SUBSCRIPTIONS` prints the id to put here.
+id = "441a506bfeb8460994282e89e0f5a8f7"
+
+[vars]
+# Where the app runs (origin only, no path); several separated by commas.
+ALLOWED_ORIGINS = "https://konstantinschulz.github.io"
+# Contact for the push services: the app's URL (Apple refuses localhost).
+VAPID_SUBJECT = "https://konstantinschulz.github.io/wordwake/"
+# The public key from `node tools/vapid-keys.mjs`. The private key is a
+# secret: `npx wrangler secret put VAPID_PRIVATE_KEY`.
+VAPID_PUBLIC_KEY = "BJKqC6RxRyonHGVaBVlpDld-JUpvxbU2N0NZsY8GPyob8AFzVqIPm7dqaiETTp2hgUquUyqZwS_xOIFXpdDx7Sk"

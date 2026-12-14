@@ -8,4 +8,8 @@ declare const __APP_COMMIT__: string;
 interface ImportMetaEnv {
   /** Where reports go: a URL with "{text}", see src/lib/feedback.ts. */
   readonly VITE_FEEDBACK_URL?: string;
+  /** The optional push server for reminders (worker/), e.g. "https://wordwake-push.name.workers.dev". */
+  readonly VITE_PUSH_URL?: string;
+  /** Its public VAPID key (base64url). Both must be set, see src/lib/notify.ts. */
+  readonly VITE_VAPID_PUBLIC_KEY?: string;
 }

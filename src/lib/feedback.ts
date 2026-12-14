@@ -8,6 +8,7 @@
 // sheet opens, or the text is copied.
 
 import { MODES } from './modes';
+import type { Notice } from './notice';
 import { REPORT_REASONS, type Report } from './storage';
 
 const TARGET: string | undefined = import.meta.env.VITE_FEEDBACK_URL || undefined;
@@ -31,6 +32,15 @@ export function reportContext(mode: keyof typeof MODES, details: (string | undef
 }
 
 export type SendResult = 'opened' | 'shared' | 'copied' | 'cancelled' | 'failed';
+
+/** What to tell the player after sending (nothing if they cancelled). */
+export const SEND_NOTICES: Record<SendResult, Notice | null> = {
+  opened: { text: 'Danke! Bitte schick das Formular noch ab.', tone: 'info' },
+  shared: { text: 'Danke fürs Melden!', tone: 'good' },
+  copied: { text: 'Text kopiert – schick ihn uns per Mail oder Messenger.', tone: 'good' },
+  cancelled: null,
+  failed: { text: 'Das hat nicht geklappt.', tone: 'warn' },
+};
 
 /** Sends the reports by the configured way; 'cancelled' if the player closed the share sheet. */
 export async function sendReports(reports: Report[]): Promise<SendResult> {

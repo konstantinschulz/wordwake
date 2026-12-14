@@ -11,7 +11,9 @@ export default defineConfig({
     baseURL: 'http://localhost:4173/',
     locale: 'de-DE',
     // Locally use the installed Chrome; CI installs Playwright's Chromium.
-    channel: process.env.CI ? undefined : 'chrome',
+    // There the full browser, not the slim "headless shell" (the default),
+    // which refuses notifications even when the test grants the permission.
+    channel: process.env.CI ? 'chromium' : 'chrome',
   },
   webServer: {
     command: 'npx vite preview --port 4173 --strictPort',

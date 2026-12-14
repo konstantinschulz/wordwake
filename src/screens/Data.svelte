@@ -1,7 +1,8 @@
 <script lang="ts">
-  import { DIRECT, reportText, type SendResult } from '../lib/feedback';
+  import { DIRECT, reportText, SEND_NOTICES, type SendResult } from '../lib/feedback';
+  import type { Notice } from '../lib/notice';
   import { MODES } from '../lib/modes';
-  import { disableReminders, enableReminders, remindersSupported } from '../lib/notify';
+  import { disableReminders, enableReminders, PUSH_CONFIGURED, remindersSupported } from '../lib/notify';
   import { REMINDER_DAYS } from '../lib/reminder.js';
   import {
     exportFile,
@@ -23,25 +24,19 @@
 
   const blockedWords = $derived(Object.values(saved.blockedWords ?? {}).sort((a, b) => a.localeCompare(b, 'de')));
   const reports = $derived(saved.reports ?? []);
-  let reportMessage = $state('');
+  let reportMessage = $state<Notice | null>(null);
 
   async function send() {
     const result = await onSend();
-    reportMessage = {
-      opened: 'Danke! Bitte schick das Formular noch ab.',
-      shared: 'Danke fürs Melden!',
-      copied: 'Text kopiert – schick ihn uns per Mail oder Messenger.',
-      cancelled: '',
-      failed: 'Das hat nicht geklappt.',
-    }[result];
+    reportMessage = SEND_NOTICES[result];
   }
 
-  let message = $state('');
+  let message = $state<Notice | null>(null);
   let fileInput: HTMLInputElement;
 
-  // The gentle reminder: only where the browser can do it without a server.
+  // The gentle reminder: where the browser can do it, or through the optional push server.
   let canRemind = $state<boolean | null>(null);
-  let reminderMessage = $state('');
+  let reminderMessage = $state<Notice | null>(null);
   void remindersSupported().then((ok) => (canRemind = ok));
   const reminders = $derived(saved.settings.reminders ?? false);
 
@@ -49,17 +44,23 @@
     if (reminders) {
       await disableReminders();
       onChange({ ...saved, settings: { ...saved.settings, reminders: false } });
-      reminderMessage = 'Erinnerung ist aus.';
+      reminderMessage = { text: 'Erinnerung ist aus.', tone: 'info' };
       return;
     }
-    const result = await enableReminders();
+    const result = await enableReminders(saved.rounds.at(-1)?.date);
     if (result === 'on') onChange({ ...saved, settings: { ...saved.settings, reminders: true } });
-    reminderMessage = {
-      on: 'Erinnerung ist an. Bis bald – oder bis zum Witz.',
-      denied: 'Ohne Erlaubnis für Mitteilungen geht es nicht. Du kannst sie in den Einstellungen des Browsers erteilen.',
-      install: 'Das klappt nur, wenn Wordwake auf dem Home-Bildschirm installiert ist.',
-      unsupported: 'Dieser Browser kann leider nicht erinnern.',
-    }[result];
+    reminderMessage =
+      result === 'on'
+        ? { text: 'Erinnerung ist an. Bis bald – oder bis zum Witz.', tone: 'good' }
+        : {
+            text: {
+              denied: 'Ohne Erlaubnis für Mitteilungen geht es nicht. Du kannst sie in den Einstellungen des Browsers erteilen.',
+              install: 'Das klappt nur, wenn Wordwake auf dem Home-Bildschirm installiert ist.',
+              unsupported: 'Dieser Browser kann leider nicht erinnern.',
+              failed: 'Der Erinnerungsdienst ist gerade nicht erreichbar. Versuch es später noch einmal.',
+            }[result],
+            tone: 'warn',
+          };
   }
 
   const recent = $derived(saved.rounds.slice(-30).reverse());
@@ -81,9 +82,9 @@
     if (navigator.canShare?.({ files: [file] })) {
       try {
         await navigator.share({ files: [file], title: 'Wordwake-Sicherung' });
-        message = 'Sicherung erstellt.';
+        message = { text: 'Sicherung erstellt.', tone: 'good' };
       } catch (e) {
-        if ((e as Error).name !== 'AbortError') message = 'Teilen hat nicht geklappt.';
+        if ((e as Error).name !== 'AbortError') message = { text: 'Teilen hat nicht geklappt.', tone: 'warn' };
       }
       return;
     }
@@ -93,7 +94,7 @@
     a.download = file.name;
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-    message = `Gespeichert als ${file.name}.`;
+    message = { text: `Gespeichert als ${file.name}.`, tone: 'good' };
   }
 
   async function restore(event: Event) {
@@ -102,9 +103,9 @@
     try {
       const { state, added } = await importFile(file, saved);
       onChange(state);
-      message = added === 1 ? '1 Runde wiederhergestellt.' : `${added} Runden wiederhergestellt.`;
+      message = { text: added === 1 ? '1 Runde wiederhergestellt.' : `${added} Runden wiederhergestellt.`, tone: 'good' };
     } catch (e) {
-      message = (e as Error).message || 'Die Datei konnte nicht gelesen werden.';
+      message = { text: (e as Error).message || 'Die Datei konnte nicht gelesen werden.', tone: 'warn' };
     }
     fileInput.value = '';
   }
@@ -130,8 +131,15 @@
     {#if canRemind}
       <p class="muted">
         Hast du {REMINDER_DAYS} Tage nicht gespielt, meldet sich Wordwake einmal mit einem kleinen Witz oder einer
-        Wortkuriosität. Danach ist Ruhe, bis du wieder gespielt hast.
+        Wortkuriosität. Danach ist Ruhe, bis du wieder gespielt hast. Ausgeschaltet bleibt alles still.
       </p>
+      {#if PUSH_CONFIGURED}
+        <p class="muted" data-testid="push-privacy">
+          Wo der Browser das nicht selbst kann (zum Beispiel auf dem iPhone), hilft ein kleiner Erinnerungsdienst. Er
+          kennt nur die Push-Adresse dieses Geräts und das Datum deiner letzten Runde, keine Wörter, keinen Namen.
+          Beim Ausschalten vergisst er beides.
+        </p>
+      {/if}
       <div class="row">
         <button class="btn ghost" aria-pressed={reminders} onclick={toggleReminders}>
           {reminders ? 'Erinnerung ausschalten' : 'Erinnerung einschalten'}
@@ -139,11 +147,16 @@
       </div>
     {:else if canRemind === false}
       <p class="muted">
-        Eine Erinnerung nach einer Spielpause kann dieser Browser nicht verschicken (zum Beispiel Safari auf dem
-        iPhone). In Chrome auf Android geht es, wenn Wordwake auf dem Home-Bildschirm installiert ist.
+        {#if PUSH_CONFIGURED}
+          Hier kann Wordwake leider nicht erinnern. Auf iPhone und iPad klappt es, wenn du Wordwake über „Teilen“ →
+          „Zum Home-Bildschirm“ installierst und von dort öffnest (ab iOS 16.4).
+        {:else}
+          Eine Erinnerung nach einer Spielpause kann dieser Browser nicht verschicken (zum Beispiel Safari auf dem
+          iPhone). In Chrome auf Android geht es, wenn Wordwake auf dem Home-Bildschirm installiert ist.
+        {/if}
       </p>
     {/if}
-    {#if reminderMessage}<p class="message" role="status">{reminderMessage}</p>{/if}
+    {#if reminderMessage}<p class="notice {reminderMessage.tone}" role="status">{reminderMessage.text}</p>{/if}
   </section>
 
   <section>
@@ -157,7 +170,7 @@
       <button class="btn ghost" onclick={() => fileInput.click()}>Wiederherstellen</button>
       <input bind:this={fileInput} type="file" accept="application/json,.json" hidden onchange={restore} />
     </div>
-    {#if message}<p class="message" role="status">{message}</p>{/if}
+    {#if message}<p class="notice {message.tone}" role="status">{message.text}</p>{/if}
   </section>
 
   <section>
@@ -227,7 +240,7 @@
         <p class="muted small">Teilen öffnet z. B. Mail oder Messenger mit dem Text: {reportText(reports).split('\n')[0]}</p>
       {/if}
     {/if}
-    {#if reportMessage}<p class="message" role="status">{reportMessage}</p>{/if}
+    {#if reportMessage}<p class="notice {reportMessage.tone}" role="status">{reportMessage.text}</p>{/if}
   </section>
 
   <section>
@@ -298,11 +311,6 @@
     gap: 10px;
     flex-wrap: wrap;
     margin-top: 6px;
-  }
-
-  .message {
-    margin-top: 10px;
-    color: var(--ok);
   }
 
   .remove {
