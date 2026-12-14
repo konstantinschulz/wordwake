@@ -8,7 +8,16 @@
   import LetterTiles from '../components/LetterTiles.svelte';
   import { feedback as say, RoundClock, type Feedback } from '../lib/clock.svelte';
   import { MODES, type FoundWord } from '../lib/modes';
-  import { checkTongueGuess, newThemePuzzle, newTonguePuzzle, REVEAL_MS, tonguePoints, type TonguePuzzle } from '../lib/puzzles';
+  import {
+    checkTongueGuess,
+    newThemePuzzle,
+    newTonguePuzzle,
+    REVEAL_MS,
+    reviewPuzzle,
+    tonguePoints,
+    type TonguePuzzle,
+  } from '../lib/puzzles';
+  import type { ReviewItem } from '../lib/review';
   import type { ThemeId } from '../lib/themes';
   import type { Round } from '../lib/storage';
 
@@ -22,11 +31,26 @@
     onSeconds?: (seconds: number) => void;
     /** Theme puzzles: words from a theme list, each with a description. */
     theme?: ThemeId;
+    /** Words missed some days ago that are due again: they come back in between. */
+    due?: ReviewItem[];
+    /** Zungenspitze: the chance of an uncommon word, grown with the player (difficulty.ts). */
+    rareShare?: number;
   }
-  let { seconds, blocked, onFinish, onCancel, onSeconds, theme }: Props = $props();
+  let { seconds, blocked, onFinish, onCancel, onSeconds, theme, due = [], rareShare }: Props = $props();
 
   const mode = untrack(() => (theme ? MODES[theme] : MODES.tongue));
-  const newPuzzle = (exclude: Set<string>) => (theme ? newThemePuzzle(theme, exclude) : newTonguePuzzle(exclude));
+  const freshPuzzle = (exclude: Set<string>) =>
+    theme ? newThemePuzzle(theme, exclude) : newTonguePuzzle(exclude, untrack(() => rareShare));
+
+  // Every second puzzle is a word that is due again, at most REVIEWS_PER_ROUND:
+  // the round stays mostly new words, and the old ones come back in between.
+  const REVIEWS_PER_ROUND = 3;
+  const reviews = untrack(() => due.filter((r) => !blocked.has(r.word.toLowerCase())).slice(0, REVIEWS_PER_ROUND));
+  let puzzleCount = 0;
+  function newPuzzle(exclude: Set<string>): Promise<TonguePuzzle> {
+    const item = puzzleCount++ % 2 === 1 ? reviews.shift() : undefined;
+    return item ? reviewPuzzle(item.word, item.hint) : freshPuzzle(exclude);
+  }
   const clock = untrack(() => new RoundClock(seconds, end));
 
   let puzzle = $state<TonguePuzzle | null>(null);
@@ -36,7 +60,7 @@
   let feedback: Feedback | null = $state(null);
 
   // Words already shown this round, and blocked ones: neither comes up again.
-  const used = untrack(() => new Set<string>(blocked));
+  const used = untrack(() => new Set<string>([...blocked, ...due.map((r) => r.word.toLowerCase())]));
   let puzzleStart = 0;
   let upcoming = newPuzzle(used);
   let ticker: ReturnType<typeof setInterval> | undefined;
@@ -120,7 +144,7 @@
   title={mode.title}
   tagline={theme
     ? `${mode.tagline}. Alle ${REVEAL_MS / 1000} Sekunden erscheint ein weiterer Buchstabe – wer früh errät, bekommt mehr Punkte`
-    : `${mode.tagline}. Alle ${REVEAL_MS / 1000} Sekunden erscheint ein weiterer Buchstabe`}
+    : `${mode.tagline}. Alle ${REVEAL_MS / 1000} Sekunden erscheint ein weiterer Buchstabe. Je mehr du errätst, desto seltener werden die Wörter`}
   {score}
   {feedback}
   placeholder="Welches Wort?"
@@ -130,6 +154,9 @@
   {onCancel}
 >
   {#snippet hint()}
+    {#if puzzle?.review}
+      <p class="review-tag" data-testid="review-tag">🌱 Wiedersehen: neulich verpasst</p>
+    {/if}
     {#if puzzle}
       <LetterTiles word={puzzle.answer.word} {shown} />
     {:else}
@@ -153,6 +180,13 @@
 </GameShell>
 
 <style>
+  .review-tag {
+    margin: 0 0 8px;
+    text-align: center;
+    font-size: 0.85rem;
+    color: var(--sun-text);
+  }
+
   .waiting {
     min-height: 46px;
     display: grid;

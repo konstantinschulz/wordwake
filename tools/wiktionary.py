@@ -17,6 +17,9 @@ From every German noun entry in a pages-articles dump this reads:
     their head (Haustür ˈhaʊ̯sˌtyːɐ̯), simple words do not (Polster ˈpɔlstɐ),
   * the German verbs, for nominalised verbs: Rad|fahren ends in "fahren",
     Mut|maßen in no verb,
+  * the first one or two meanings of every German word, as short plain text
+    (Quacksalber: "abwertend: jemand, der mit unzulänglichen Mitteln zu
+    heilen versucht"), shown after a round for rare words,
   * every German noun with its inflected forms, as spelled: the word list
     lacks many compounds (Rabattaktion, Sonntagsspaziergang). Old spellings
     (Fluß, Schiffahrt) have no noun section of their own and stay out, and
@@ -27,13 +30,14 @@ the dump in tools/.cache/ and only rebuilt when the dump or FORMAT changes.
 """
 
 import bz2
+import html
 import json
 import re
 import unicodedata
 from pathlib import Path
 
 # Bump when the extraction below changes, to rebuild the cache.
-FORMAT = 16
+FORMAT = 18
 
 LINK = re.compile(r"\[\[([^\]|#]+)(?:\|[^\]]*)?\]\]")
 COMPOUND = re.compile(r"[Kk]ompositum|zusammengesetzt|Zusammensetzung")
@@ -178,10 +182,90 @@ def _formed(title: str, section: str, out: dict) -> None:
                 out["formed"][word] = title
 
 
+# Labels before a meaning, as Wiktionary abbreviates them ({{ugs.}}, {{K|abw.}}):
+# spelled out; grammar labels are dropped (see GRAMMAR).
+LABEL_WORDS = {
+    "ugs.": "umgangssprachlich", "umgangssprachlich": "umgangssprachlich", "übertr.": "übertragen",
+    "übertragen": "übertragen", "fig.": "übertragen", "figurativ": "übertragen", "abw.": "abwertend",
+    "abwertend": "abwertend", "pejorativ": "abwertend", "veraltet": "veraltet", "veraltend": "veraltend",
+    "österr.": "österreichisch", "schweiz.": "schweizerisch", "südd.": "süddeutsch", "norddt.": "norddeutsch",
+    "fachspr.": "fachsprachlich", "scherzh.": "scherzhaft", "geh.": "gehoben", "salopp": "salopp",
+    "derb": "derb", "vulg.": "vulgär", "landsch.": "landschaftlich", "regional": "regional",
+    "selten": "selten", "bildungsspr.": "bildungssprachlich", "ironisch": "ironisch", "ostdt.": "ostdeutsch",
+}
+# Grammar in a label: "ohne Plural", "transitiv", "meist im Plural", "zu [2]".
+GRAMMAR = re.compile(
+    r"Plural|Pl\.|Singular|Sg\.|trans|refl|Dativ|Akkusativ|Genitiv|Hilfsverb|unpersönlich|Partizip|^zu\b|^auch\b|^meist\b|^kein",
+    re.I,
+)
+# Meanings are cut after this many characters, at a word.
+MEANING_LIMIT = 100
+
+
+def _label(template: str) -> str:
+    """A label template as text ("umgangssprachlich: "), or nothing."""
+    name, *params = [p.strip() for p in template.split("|")]
+    words = params if name == "K" else [name]
+    out = []
+    for word in words:
+        if not word or "=" in word or word in ("und", "oder") or GRAMMAR.search(word):
+            continue
+        if word in LABEL_WORDS:
+            out.append(LABEL_WORDS[word])
+        elif name == "K" and "." not in word:
+            out.append(word)  # a field: {{K|Medizin}}
+    return ", ".join(out) + ": " if out else ""
+
+
+def _italic_label(label: str) -> str:
+    """An italic label (''Medizin:'', ''ohne Plural:''): kept unless it is grammar."""
+    text = label.strip()
+    return "" if GRAMMAR.search(text) else text + " "
+
+
+def plain_meaning(line: str) -> str:
+    """One meaning from Wiktionary markup as short plain text."""
+    s = html.unescape(line)
+    s = re.sub(r"<ref[^>]*/>|<ref.*?</ref>", "", s, flags=re.S)
+    s = re.sub(r"<[^>]+>", "", s)
+    s = re.sub(r"\{\{([^{}]*)\}\}", lambda m: _label(m.group(1)), s)
+    s = re.sub(r"\{\{[^}]*\}\}", "", s)
+    s = re.sub(r"\[\[(?:[^\]|]*\|)?([^\]]*)\]\]", r"\1", s)
+    s = re.sub(r"''([^']*?:)''", lambda m: _italic_label(m.group(1)), s)
+    s = s.replace("'''", "").replace("''", "")
+    s = re.sub(r"\[\d+[a-z]?\]", "", s)
+    s = re.sub(r"\s+", " ", s)
+    s = re.sub(r"\s+([,;:])", r"\1", s)
+    s = re.sub(r"(:\s*)+", ": ", s).strip(" ;,:")
+    if len(s) > MEANING_LIMIT:
+        s = s[:MEANING_LIMIT].rsplit(" ", 1)[0].rstrip(",;:–- ") + " …"
+    return s
+
+
+def _meanings(section: str) -> list[str]:
+    """The first one or two meanings of the first part of speech that has any."""
+    for sub in section.split("\n=== ")[1:]:
+        block = re.search(r"\{\{Bedeutungen\}\}\n((?::.*\n?)+)", sub)
+        if not block:
+            continue
+        out: list[str] = []
+        for line in re.findall(r"^:\[\d+\]([^\n]*)", block.group(1), re.M):
+            text = plain_meaning(line)
+            if len(text) >= 3 and text not in out:
+                out.append(text)
+            if len(out) == 2:
+                break
+        return out
+    return []
+
+
 def _read_entry(title: str, text: str, out: dict) -> None:
     section = _german_section(title, text)
     if section is None:
         return
+    meanings = _meanings(section)
+    if meanings:
+        out["meanings"][title] = meanings
     subs = section.split("\n=== ")[1:]
     headers = [sub.split("\n", 1)[0] for sub in subs]
     # Only a name (Merkel, Mettmann), not also a word (Hausmann, Wagner).
@@ -239,7 +323,7 @@ def _read_entry(title: str, text: str, out: dict) -> None:
 def _extract(dump: Path) -> dict:
     out: dict = {
         "compounds": {}, "derived": {}, "loans": [], "rare": [], "names": [], "forms": {}, "formed": {},
-        "places": [], "verbs": [], "flat": [], "nouns": [], "proper": [], "converted": [],
+        "places": [], "verbs": [], "flat": [], "nouns": [], "proper": [], "converted": [], "meanings": {},
     }
     title, lines, in_text = "", [], False
     with bz2.open(dump, "rt", encoding="utf-8") as f:
@@ -263,7 +347,7 @@ def morphology(dump: Path) -> dict:
     "rare": [lemma], "names": [name], "forms": {form: lemma}, "formed": {word: base},
     "places": [place], "verbs": [verb], "flat": [noun without secondary stress],
     "nouns": [every noun and its forms, as spelled], "proper": [titles that are also names, as spelled],
-    "converted": [nominalised adjectives and verbs]},
+    "converted": [nominalised adjectives and verbs], "meanings": {title: [one or two meanings]}},
     all with lower-case keys
     except names, which keep their spelling."""
     cache = dump.with_name(f"{dump.name}.morphology-v{FORMAT}.json")

@@ -104,17 +104,25 @@ export interface TonguePuzzle {
   hint?: string;
   /** Positions in the order they are revealed; the first one is shown from the start. */
   order: number[];
+  /** A word the player missed some days ago, back again (see review.ts). */
+  review?: boolean;
 }
 
-export async function newTonguePuzzle(exclude: Set<string>): Promise<TonguePuzzle> {
+/**
+ * A Zungenspitze puzzle. `rareShare` is the chance of an uncommon word (tier 3)
+ * instead of a common one (tier 2): it grows with the player (difficulty.ts).
+ */
+export async function newTonguePuzzle(exclude: Set<string>, rareShare = 0.5): Promise<TonguePuzzle> {
   // Now and then a role against the cliché, with "sie" or "er": Pilotin, Erzieher.
   if (Math.random() < ROLE_SHARE) {
     const role = await roleWord(exclude, (e) => e.word.length <= 16);
     if (role) return puzzleFor(role.entry, role.hint);
   }
+  const tier = Math.random() < rareShare ? 3 : 2;
   for (let attempt = 0; ; attempt++) {
-    const list = await tongueCandidates(randomItem([...LETTER_POOL]));
-    const answer = randomItem(list);
+    const all = await tongueCandidates(randomItem([...LETTER_POOL]));
+    const list = all.filter((e) => e.tier === tier);
+    const answer = randomItem(list.length > 0 ? list : all);
     if (exclude.has(answer.word.toLowerCase()) && attempt < 20) continue;
     return puzzleFor(answer);
   }
@@ -145,6 +153,12 @@ export async function newThemePuzzle(theme: ThemeId, exclude: Set<string>): Prom
   const pick = randomItem(fresh.length > 0 ? fresh : words);
   const answer = (await find(pick.word.toLowerCase())) ?? { word: pick.word, tier: 3 };
   return puzzleFor({ ...answer, word: pick.word }, pick.hint);
+}
+
+/** A word the player missed, back as a puzzle with its description. */
+export async function reviewPuzzle(word: string, hint?: string): Promise<TonguePuzzle> {
+  const answer = (await find(word.toLowerCase())) ?? { word, tier: 3 };
+  return { ...puzzleFor({ ...answer, word }, hint), review: true };
 }
 
 export type DailyGuess = 'solved' | 'wrong' | 'length' | 'letters' | 'unknown' | 'again';

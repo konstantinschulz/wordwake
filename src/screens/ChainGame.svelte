@@ -10,6 +10,7 @@
   import { MODES, TIER_LABEL, type FoundWord } from '../lib/modes';
   import { checkChainStep, checkKidsStep, isDeadEnd, newChainStart, newKidsStart, type ChainRejection } from '../lib/puzzles';
   import { kidsLevel } from '../lib/rewards';
+  import { talkPrompt, type TalkPrompt } from '../lib/talk';
   import type { Round } from '../lib/storage';
 
   interface Props {
@@ -27,8 +28,15 @@
      * start words, and made-up words count (Sonnen|hund).
      */
     kids?: boolean;
+    /** With children: conversation prompts for the adult (on unless switched off). */
+    talk?: boolean;
+    onTalk?: (on: boolean) => void;
   }
-  let { seconds, ownWords, blocked, onFinish, onCancel, onSeconds, kids = false }: Props = $props();
+  let { seconds, ownWords, blocked, onFinish, onCancel, onSeconds, kids = false, talk = true, onTalk }: Props =
+    $props();
+
+  /** The current conversation prompt (chain with children). */
+  let prompt: TalkPrompt | null = $state(null);
 
   const mode = untrack(() => (kids ? MODES.kids : MODES.chain));
   // With children, the round lasts until it is ended: a day is long enough.
@@ -145,6 +153,9 @@
       next: result.next,
     };
     links = [...links, { kind: 'word', found: entry }];
+    if (kids && talk) {
+      prompt = talkPrompt({ word: result.word, head: link, tail: result.next }, found.length, result.source === 'invented');
+    }
     trail = [...trail, link];
     link = result.next;
     deadEnd = false;
@@ -229,9 +240,29 @@
     </div>
   {/snippet}
 
+  {#snippet readyActions()}
+    {#if kids}
+      <label class="talk-option">
+        <input type="checkbox" checked={talk} onchange={(e) => onTalk?.(e.currentTarget.checked)} />
+        Gesprächsimpulse für dich zeigen: kleine Fragen, die das Kind zum Erzählen bringen
+      </label>
+    {/if}
+  {/snippet}
+
   {#snippet playActions()}
     <button class="link" onclick={skip} disabled={!link}>Neuer Anfang</button>
   {/snippet}
+
+  {#if prompt}
+    <!-- For the adult: a question that turns the word into a conversation. -->
+    {#key prompt.text}
+      <aside class="talk card pop" data-testid="talk">
+        <span class="eyebrow">💬 Gesprächsimpuls</span>
+        <p>{prompt.text}</p>
+        <p class="muted why">{prompt.why}</p>
+      </aside>
+    {/key}
+  {/if}
 
   <ol class="chain" data-testid="words">
     {#each links as l, i (i)}
@@ -249,6 +280,41 @@
 </GameShell>
 
 <style>
+  .talk {
+    padding: 12px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    border-color: var(--sun-text);
+  }
+
+  .talk p {
+    margin: 0;
+    line-height: 1.35;
+  }
+
+  .talk .why {
+    font-size: 0.85rem;
+  }
+
+  .talk-option {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 4px 0 8px;
+    font-size: 0.95rem;
+    line-height: 1.35;
+    color: var(--mist);
+  }
+
+  .talk-option input {
+    width: 20px;
+    height: 20px;
+    margin: 1px 0 0;
+    flex: none;
+    accent-color: var(--sun);
+  }
+
   .next {
     display: flex;
     align-items: baseline;

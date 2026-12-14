@@ -34,6 +34,12 @@ function daysBetween(a: string, b: string): number {
   return Math.round((utc(b) - utc(a)) / 86_400_000);
 }
 
+/** The day key `days` days after `key`. */
+export function addDays(key: string, days: number): string {
+  const d = new Date(Date.UTC(+key.slice(0, 4), +key.slice(5, 7) - 1, +key.slice(8, 10) + days));
+  return d.toISOString().slice(0, 10);
+}
+
 /** The puzzle's number: 1 on DAILY_START. */
 export const dailyNumber = (key: string) => daysBetween(DAILY_START, key) + 1;
 

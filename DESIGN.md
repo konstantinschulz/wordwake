@@ -26,6 +26,7 @@ Es gibt zwei Himmel: **Nacht** (dunkelblau, helle Schrift) und **Tag** (Morgenhi
 3. **Daumen und Tastatur zuerst.** Was man beim Tippen braucht, steht oben und wird nie von der Bildschirmtastatur verdeckt (siehe `GameShell.svelte`). Wichtige Knöpfe sind mindestens 44 px hoch.
 4. **Bewegung belohnt, lenkt aber nicht ab.** Kurz (0,15–0,3 s), weich auslaufend, nur bei einem Ereignis: ein Wort gefunden, ein Buchstabe aufgedeckt, ein Rekord. Mit „Bewegung reduzieren“ in den Systemeinstellungen ist alles still.
 5. **Texte kurz und gendergerecht.** Auf dem Startbildschirm eine Zeile pro Spiel, die Erklärung kommt vor dem Start. Personen neutral oder ausdrücklich („Sie …“, „Er …“), siehe `src/lib/themes.ts`.
+6. **Ehrlich über die Wirkung.** Die App sagt, was ein Spiel übt, und verspricht nichts darüber hinaus (siehe „Was steckt dahinter?“). Kein „Gehirn-Booster“, keine Demenz-Versprechen. Hinweise zum Lernen (🌱 Wiedersehen, Gesprächsimpulse) sind leise Karten in `--sun-text`, keine Pop-ups.
 
 ## Farben
 

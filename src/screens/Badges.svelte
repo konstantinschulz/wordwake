@@ -5,6 +5,9 @@
 <script lang="ts">
   import { BADGES, wakefulness, WAKE_LEVELS } from '../lib/progress';
   import type { SavedState } from '../lib/storage';
+  import { dayKey } from '../lib/daily';
+  import { REVIEW_DAYS } from '../lib/review';
+  import { MODES } from '../lib/modes';
 
   interface Props {
     saved: SavedState;
@@ -16,6 +19,15 @@
   const earned = $derived(new Set(BADGES.filter((b) => b.earned(saved)).map((b) => b.id)));
   // The collected ones first, the open ones after, in their usual order.
   const sorted = $derived([...BADGES].sort((a, b) => Number(earned.has(b.id)) - Number(earned.has(a.id))));
+
+  // Missed puzzle words on their way back, the next ones first.
+  const today = dayKey();
+  const waking = $derived(Object.values(saved.review ?? {}).sort((a, b) => a.due.localeCompare(b.due)));
+  function when(due: string): string {
+    if (due <= today) return 'heute wieder';
+    const days = Math.round((Date.parse(due) - Date.parse(today)) / 86_400_000);
+    return days === 1 ? 'morgen wieder' : `in ${days} Tagen wieder`;
+  }
 </script>
 
 <main>
@@ -39,6 +51,27 @@
       {/each}
     </ol>
   </section>
+
+  {#if waking.length > 0}
+    <section data-testid="waking">
+      <h2>Wörter, die gerade aufwachen</h2>
+      <p class="muted">
+        Rätselwörter, die du verpasst hast, kommen wieder: nach {REVIEW_DAYS.join(', ').replace(/, (\d+)$/, ' und $1')} Tagen.
+        Erkennst du ein Wort jedes Mal, ist es wieder wach.
+      </p>
+      <ul class="waking">
+        {#each waking as item (`${item.mode}:${item.word}`)}
+          <li>
+            <strong>{item.word}</strong>
+            <span class="steps" aria-label="{item.step} von {REVIEW_DAYS.length} Wiedersehen geschafft">
+              {#each REVIEW_DAYS as _, i (i)}<span class="dot" class:done={i < item.step}></span>{/each}
+            </span>
+            <span class="muted">{MODES[item.mode].title} · {when(item.due)}</span>
+          </li>
+        {/each}
+      </ul>
+    </section>
+  {/if}
 
   <section>
     <h2>Abzeichen</h2>
@@ -103,6 +136,49 @@
 
   .levels .emoji {
     font-size: 1.5rem;
+  }
+
+  .waking {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .waking li {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    column-gap: 10px;
+    padding: 6px 10px;
+    border-radius: 10px;
+  }
+
+  .waking li:nth-child(odd) {
+    background: var(--faint);
+  }
+
+  .waking .muted {
+    grid-column: 1 / -1;
+    font-size: 0.8rem;
+  }
+
+  .steps {
+    display: flex;
+    gap: 4px;
+  }
+
+  .dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    border: 1px solid var(--sun-text);
+  }
+
+  .dot.done {
+    background: var(--sun-text);
   }
 
   .badges {

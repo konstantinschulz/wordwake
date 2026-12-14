@@ -36,6 +36,9 @@ three to five letters that end at least three Wiktionary compounds (topf,
 fisch); a compound Wiktionary does not describe only continues with one of
 them or with a longer noun (not Mus|tang, Pol|ster). m, e and l hold the word structure from Wiktionary: see
 word_structure().
+Next to each, public/words/<letter>.meanings.json maps the rare words the app
+may show (tier 3, and tier 4 still in use) to one or two short meanings from
+Wiktionary: {"quacksalber": ["abwertend: jemand, der …"]}.
 Words starting with Ä/Ö/Ü are filed under A/O/U.
 
 Usage: python3 tools/build_words.py [--if-missing | --newest-dump]
@@ -379,6 +382,7 @@ def word_structure(words_path: Path, dump: Path) -> dict[str, dict[str, object]]
     heads = Counter(head.lower() for _, head in data["compounds"].values())
     heads += Counter({form: heads[lemma] for form, lemma in data["forms"].items() if heads[lemma]})
     out["heads"] = heads
+    out["meanings"] = data["meanings"]
     # Nouns Wiktionary has an entry for (Klinkenputzer, Putzerfisch), not names
     # from films or inflected forms (Ballsäle, Bankkonten).
     out["lemmas"] = (
@@ -583,7 +587,7 @@ def main() -> None:
         print(DUMP_NAME.match(url.rsplit("/", 1)[1]).group(1))
         return
     if "--if-missing" in sys.argv[1:] and all(
-        (OUT / f"{c}.json").exists() for c in "abcdefghijklmnopqrstuvwxyz"
+        (OUT / f"{c}.json").exists() and (OUT / f"{c}.meanings.json").exists() for c in "abcdefghijklmnopqrstuvwxyz"
     ):
         return
     wordlist_path = fetch(WORDS, "german-wordlist.txt")
@@ -650,6 +654,7 @@ def main() -> None:
         # one, which sorts first among equal lower-case keys.
         seen = set()
         words, tier_str, hidden, in_use, rare, unlisted = [], [], [], [], [], []
+        meanings: dict[str, list[str]] = {}
         for word in sorted(buckets[letter], key=lambda w: (w.lower(), w)):
             key = word.lower()
             if key in seen:
@@ -666,6 +671,14 @@ def main() -> None:
             # Nouns the app might suggest, but that Wiktionary has no entry for.
             if word[0].isupper() and (buckets[letter][word] <= 3 or key in in_subtitles) and key not in lemmas:
                 unlisted.append(len(words))
+            # Rare words the app may show get their meaning (Quacksalber), common ones
+            # do not need it. Inflected forms find theirs through their lemma (l).
+            tier = buckets[letter][word]
+            suggestible = key not in blocked_exact and not key.startswith(blocked_prefixes) and (
+                tier == 3 or (tier == 4 and key in in_subtitles and key not in structure["r"])
+            )
+            if suggestible and word in structure["meanings"]:
+                meanings[key] = structure["meanings"][word]
             words.append(word)
             tier_str.append(str(buckets[letter][word]))
         data = {
@@ -687,10 +700,15 @@ def main() -> None:
             json.dumps(data, ensure_ascii=False, separators=(",", ":")),
             encoding="utf-8",
         )
+        # Separate from the words: loaded only after a round that needs it.
+        (OUT / f"{letter}.meanings.json").write_text(
+            json.dumps(meanings, ensure_ascii=False, separators=(",", ":")),
+            encoding="utf-8",
+        )
         hist = {t: tier_str.count(t) for t in "1234"}
         print(
             f"{letter}: {len(words):6d} words  tiers {hist}  hidden {len(hidden)}"
-            f"  attested {len(attested[letter])}  compounds {len(structure['m'][letter])}"
+            f"  attested {len(attested[letter])}  compounds {len(structure['m'][letter])}  meanings {len(meanings)}"
         )
 
 

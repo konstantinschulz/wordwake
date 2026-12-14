@@ -9,10 +9,11 @@
     saved: SavedState;
     onPlay: (mode: ModeId) => void;
     onData: () => void;
+    onAbout: () => void;
     onBadges: () => void;
     onDaily: () => void;
   }
-  let { saved, onPlay, onData, onBadges, onDaily }: Props = $props();
+  let { saved, onPlay, onData, onBadges, onAbout, onDaily }: Props = $props();
 
   // Today's puzzle: new, begun, guessed or not.
   const today = dayKey();
@@ -98,6 +99,7 @@
 
   <footer>
     <button class="link" onclick={onData}>Verlauf, Sicherung &amp; Info</button>
+    <button class="link" onclick={onAbout}>Was steckt dahinter?</button>
   </footer>
 </main>
 
@@ -295,6 +297,9 @@
 
   footer {
     margin-top: auto;
-    text-align: center;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 4px 20px;
   }
 </style>

@@ -163,3 +163,22 @@ test('Tag und Nacht: folgt dem Gerät, bis man selbst wählt', async ({ browser 
   expect(await theme()).toBe('dark');
   await context.close();
 });
+
+test('„Was steckt dahinter?“ erklärt die Forschung, nennt Grenzen und Quellen', async ({ page }) => {
+  await page.goto('./');
+  await page.getByRole('button', { name: 'Was steckt dahinter?' }).click();
+  await expect(page.getByRole('heading', { name: 'Was steckt dahinter?' })).toBeVisible();
+  await expect(page.getByTestId('about-limits')).toContainText('kaum Belege');
+  await expect(page.getByTestId('about-review')).toContainText('1, 3 und 7 Tage');
+  await expect(page.getByTestId('about-meaning')).toContainText('Craik');
+  await expect(page.getByTestId('about-difficulty')).toContainText('Faustregel');
+  await expect(page.getByRole('link', { name: 'PubMed' }).first()).toHaveAttribute('href', /pubmed/);
+  await page.getByRole('button', { name: '‹ Zurück' }).click();
+  await expect(page.getByTestId('daily')).toBeVisible();
+
+  // From the info page, back leads there again.
+  await page.getByRole('button', { name: /Verlauf, Sicherung/ }).click();
+  await page.getByRole('button', { name: /Was steckt dahinter\?/ }).click();
+  await page.getByRole('button', { name: '‹ Zurück' }).click();
+  await expect(page.getByRole('heading', { name: 'Über Wordwake' })).toBeVisible();
+});

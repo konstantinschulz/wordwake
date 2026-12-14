@@ -368,6 +368,18 @@ describe('Zungenspitze', () => {
 });
 
 describe('Sperrliste', () => {
+  it('Zungenspitze: der Anteil seltener Wörter folgt rareShare (Rollenwörter ausgenommen)', async () => {
+    for (const [share, tier] of [
+      [0, 2],
+      [1, 3],
+    ] as const) {
+      for (let i = 0; i < 40; i++) {
+        const puzzle = await newTonguePuzzle(new Set(), share);
+        if (!puzzle.hint) expect(puzzle.answer.tier).toBe(tier);
+      }
+    }
+  });
+
   it('Rätselwörter und Vorschläge enthalten nie gesperrte Wörter', async () => {
     for (let i = 0; i < 200; i++) expect((await newTonguePuzzle(new Set())).answer.hidden).toBeUndefined();
     for (const prefix of ['a', 'h', 'n', 'p', 's', 'w', 'ar', 'pi']) {

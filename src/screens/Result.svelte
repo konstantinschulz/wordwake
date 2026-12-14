@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { suggestions, normalize, type Entry, type Tier } from '../lib/dictionary';
+  import { meaningOf, suggestions, normalize, type Entry, type Tier } from '../lib/dictionary';
   import { ROLE_WORDS, THEMES } from '../lib/themes';
   import { inventedPraise, kidsLevel } from '../lib/rewards';
   import type { Gains } from '../lib/progress';
@@ -9,12 +9,15 @@
   import type { Notice } from '../lib/notice';
   import { chainSuggestions } from '../lib/puzzles';
   import { score, type ReportReason, type Report, type Round } from '../lib/storage';
+  import { REVIEW_DAYS, type ReviewUpdate } from '../lib/review';
 
   interface Props {
     round: Round;
     previousBest: number;
     /** New badges and wake level this round brought. */
     gained?: Gains;
+    /** Puzzle words that come back, and the ones awake again after their last reunion. */
+    waking?: ReviewUpdate;
     /** The round changed because `word` was confirmed (`add`) or retracted. */
     onChange: (round: Round, word: string, add: boolean) => void;
     /** Words the player blocked (normalized). */
@@ -28,7 +31,7 @@
     onAgain: () => void;
     onHome: () => void;
   }
-  let { round, previousBest, gained = { badges: [] }, onChange, blocked, reports, onBlock, onReport, onSend, onAgain, onHome }: Props =
+  let { round, previousBest, gained = { badges: [] }, waking, onChange, blocked, reports, onBlock, onReport, onSend, onAgain, onHome }: Props =
     $props();
 
   const mode = $derived(MODES[round.mode]);
@@ -82,6 +85,39 @@
       .then((list) => (suggested = list))
       .catch(() => (suggested = []));
   });
+
+  // Rare words get a short meaning (Wiktionary): thinking about what a word
+  // means helps keep it. Common words need none, and the theme puzzles have
+  // their own descriptions.
+  const RARE: Tier[] = [3, 4];
+  let meanings: Map<string, string[]> = $state(new Map());
+  const candidates = $derived([
+    ...(round.missed ?? []),
+    ...round.words.filter((w) => w.source !== 'manual' && RARE.includes(w.tier ?? 2)).map((w) => w.word),
+    ...[...suggested, ...(continuations ?? [])].filter((m) => RARE.includes(m.tier)).map((m) => m.word),
+  ]);
+  $effect(() => {
+    const words = [...new Set(candidates)].filter((w) => !meanings.has(w));
+    if (words.length === 0) return;
+    void Promise.all(words.map((w) => meaningOf(w).catch(() => undefined))).then((found) => {
+      const next = new Map(meanings);
+      words.forEach((w, i) => next.set(w, found[i] ?? []));
+      meanings = next;
+    });
+  });
+  const meaningFor = (word: string) => {
+    const m = meanings.get(word);
+    return m?.length ? m : undefined;
+  };
+  // Rare words found or suggested, with their meaning (the missed ones have theirs in "Wieder wach?").
+  const MAX_EXPLAINED = 6;
+  const explained = $derived(
+    [...new Set(candidates)]
+      .filter((w) => !round.missed?.includes(w) && visible(w) && meaningFor(w))
+      .slice(0, MAX_EXPLAINED),
+  );
+  /** The description of a missed word: from the theme list, else its meaning. */
+  const missedHint = (word: string) => themeHints?.get(word) ?? meaningFor(word)?.join(' · ');
 
   // Tapping a word opens a sheet to block or report it.
   let sheet: { word: string; context: string } | null = $state(null);
@@ -253,17 +289,27 @@
     </section>
   {/if}
 
+  {#if waking?.awakened.length}
+    <section class="card awake" data-testid="awakened">
+      <h2>Jetzt wach 🌅</h2>
+      <p class="muted small">Neulich verpasst, seitdem {REVIEW_DAYS.length}-mal wiedererkannt – diese Wörter sitzen:</p>
+      <ul class="chips">
+        {#each waking.awakened as word (word)}<li class="chip tier-1">{word}</li>{/each}
+      </ul>
+    </section>
+  {/if}
+
   {#if round.missed?.length}
     <section>
       <h2>Wieder wach?</h2>
       <p class="muted small">Diese Wörter hast du nicht erraten:</p>
-      {#if themeHints}
-        <!-- Theme puzzles: each word with its description, to learn from. -->
+      {#if themeHints || round.missed.some((w) => missedHint(w))}
+        <!-- Each word with its description or meaning, to learn from. -->
         <ul class="glossary" data-testid="glossary">
           {#each round.missed.filter(visible) as word (word)}
             <li>
               <button class="chip" onclick={() => open(word, ['Rätselwort'])}>{word}</button>
-              {#if themeHints.get(word)}<span class="muted small">{themeHints.get(word)}</span>{/if}
+              {#if missedHint(word)}<span class="muted small">{missedHint(word)}</span>{/if}
             </li>
           {/each}
         </ul>
@@ -273,6 +319,12 @@
             <li><button class="chip" onclick={() => open(word, ['Rätselwort'])}>{word}</button></li>
           {/each}
         </ul>
+      {/if}
+      {#if waking?.scheduled.length}
+        <p class="muted small comes-back" data-testid="comes-back">
+          🌱 {waking.scheduled.length === 1 ? 'Das Wort kommt' : 'Sie kommen'} morgen in einer Runde wieder, dann nach {REVIEW_DAYS[1]} und {REVIEW_DAYS[2]} Tagen. Wer ein Wort
+          mit Abstand wieder abruft, behält es.
+        </p>
       {/if}
     </section>
   {:else if continuations}
@@ -307,6 +359,20 @@
     </section>
   {/if}
 
+  {#if explained.length > 0}
+    <section data-testid="meanings">
+      <h2>Kurz erklärt</h2>
+      <p class="muted small">Seltene Wörter dieser Runde – was bedeuten sie?</p>
+      <dl class="explained">
+        {#each explained as word (word)}
+          <dt>{word}</dt>
+          <dd class="muted small">{meaningFor(word)?.join(' · ')}</dd>
+        {/each}
+      </dl>
+      <p class="muted small source">Bedeutungen: Wiktionary (CC BY-SA 4.0)</p>
+    </section>
+  {/if}
+
   {#if round.words.length > 0 || continuations?.length || suggested.length || round.missed?.length}
     <p class="muted small tip">Ein Wort stimmt nicht? Tippe es an, um es für dich zu sperren oder zu melden.</p>
   {/if}
@@ -331,6 +397,7 @@
   <WordSheet
     word={sheet.word}
     context={sheet.context}
+    meaning={meaningFor(sheet.word)}
     blocked={blocked.has(normalize(sheet.word))}
     chain={isChainMode(round.mode)}
     onBlock={block}
@@ -340,6 +407,10 @@
 {/if}
 
 <style>
+  .comes-back {
+    margin-top: 14px;
+  }
+
   .tip {
     text-align: center;
     margin: -10px 0 0;
@@ -516,6 +587,28 @@
 
   .total.small strong {
     font-size: 2.4rem;
+  }
+
+  .explained {
+    margin: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .explained dt {
+    font-weight: 600;
+    margin-top: 8px;
+  }
+
+  .explained dd {
+    margin: 0;
+    line-height: 1.35;
+  }
+
+  .source {
+    margin-top: 10px;
+    font-size: 0.75rem;
   }
 
   .glossary {

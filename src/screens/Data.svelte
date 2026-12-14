@@ -21,8 +21,10 @@
     onChange: (state: SavedState) => void;
     onSend: () => Promise<SendResult>;
     onBack: () => void;
+    /** Opens "Was steckt dahinter?". */
+    onAbout: () => void;
   }
-  let { saved, onChange, onSend, onBack }: Props = $props();
+  let { saved, onChange, onSend, onBack, onAbout }: Props = $props();
 
   const blockedWords = $derived(Object.values(saved.blockedWords ?? {}).sort((a, b) => a.localeCompare(b, 'de')));
   const reports = $derived(saved.reports ?? []);
@@ -279,6 +281,7 @@
 
   <section class="about muted">
     <h2>Über Wordwake</h2>
+    <p><button class="link" onclick={onAbout}>Was steckt dahinter? Forschung und Grenzen ›</button></p>
     <p>
       Punkte: alltägliche Wörter 1, geläufige 2, seltene 3. Zusammengesetzte Wörter, die das Wörterbuch nicht kennt,
       zählen 2, selbst bestätigte Wörter 1. Bei der Zungenspitze gibt es mehr Punkte, je weniger Buchstaben zu sehen
@@ -287,8 +290,8 @@
     <p>
       Wörterbuch: <a href="https://github.com/enz/german-wordlist">german-wordlist</a> (CC0). Worthäufigkeiten:
       <a href="https://github.com/hermitdave/FrequencyWords">FrequencyWords</a> von Hermit Dave, auf Grundlage von OpenSubtitles
-      (CC BY-SA 4.0). Aufbau zusammengesetzter Wörter: <a href="https://de.wiktionary.org/">Wiktionary</a>
-      (CC BY-SA 4.0). Die daraus erzeugten Wortdateien stehen unter CC BY-SA 4.0.
+      (CC BY-SA 4.0). Aufbau zusammengesetzter Wörter und Bedeutungen seltener Wörter:
+      <a href="https://de.wiktionary.org/">Wiktionary</a> (CC BY-SA 4.0). Die daraus erzeugten Wortdateien stehen unter CC BY-SA 4.0.
     </p>
     <p class="version" data-testid="version">
       Version {__APP_VERSION__}{#if __APP_COMMIT__}<span> · {__APP_COMMIT__}</span>{/if}

@@ -7,6 +7,7 @@
   import Data from './screens/Data.svelte';
   import Badges from './screens/Badges.svelte';
   import DailyGame from './screens/DailyGame.svelte';
+  import About from './screens/About.svelte';
   import { gains, wakefulness, type Gains } from './lib/progress';
   import { setSky, sky, skyLevel } from './lib/sky.svelte';
   import { applyTheme } from './lib/theme';
@@ -24,14 +25,18 @@
     type SavedState,
   } from './lib/storage';
   import { isSearchMode, type ModeId } from './lib/modes';
+  import { dayKey } from './lib/daily';
+  import { rareShare } from './lib/difficulty';
+  import { dueReviews, updateReviews, type ReviewUpdate } from './lib/review';
 
   type Screen =
     | { name: 'home' }
     | { name: 'game'; mode: ModeId; key: number }
-    | { name: 'result'; round: Round; previousBest: number; gained: Gains }
+    | { name: 'result'; round: Round; previousBest: number; gained: Gains; waking: ReviewUpdate }
     | { name: 'data' }
     | { name: 'badges' }
-    | { name: 'daily' };
+    | { name: 'daily' }
+    | { name: 'about'; from: 'home' | 'data' };
 
   let saved: SavedState = $state(load());
   let screen: Screen = $state({ name: 'home' });
@@ -49,8 +54,9 @@
   function finish(round: Round) {
     const previousBest = best(saved, round.mode, round.seconds);
     const before = saved;
-    update({ ...saved, rounds: [...saved.rounds, round] });
-    screen = { name: 'result', round, previousBest, gained: gains(before, saved) };
+    const waking = updateReviews(saved.review, round, dayKey(new Date(round.date)));
+    update({ ...saved, rounds: [...saved.rounds, round], review: waking.reviews });
+    screen = { name: 'result', round, previousBest, gained: gains(before, saved), waking };
   }
 
   // A new screen starts at the top, not where the last one was scrolled to.
@@ -118,6 +124,7 @@
     onPlay={play}
     onData={() => (screen = { name: 'data' })}
     onBadges={() => (screen = { name: 'badges' })}
+    onAbout={() => (screen = { name: 'about', from: 'home' })}
     onDaily={() => {
       sky.boost = 0;
       screen = { name: 'daily' };
@@ -136,12 +143,21 @@
         onSeconds={setSeconds}
       />
     {:else if screen.mode === 'tongue'}
-      <TongueGame seconds={saved.settings.seconds} {blocked} onFinish={finish} onCancel={home} onSeconds={setSeconds} />
+      <TongueGame
+        seconds={saved.settings.seconds}
+        {blocked}
+        due={dueReviews(saved.review, 'tongue', dayKey())}
+        rareShare={rareShare(saved.rounds)}
+        onFinish={finish}
+        onCancel={home}
+        onSeconds={setSeconds}
+      />
     {:else if screen.mode === 'equality' || screen.mode === 'kita'}
       <TongueGame
         theme={screen.mode}
         seconds={saved.settings.seconds}
         {blocked}
+        due={dueReviews(saved.review, screen.mode, dayKey())}
         onFinish={finish}
         onCancel={home}
         onSeconds={setSeconds}
@@ -149,6 +165,8 @@
     {:else}
       <ChainGame
         kids={screen.mode === 'kids'}
+        talk={saved.settings.kidsTalk ?? true}
+        onTalk={(kidsTalk) => update({ ...saved, settings: { ...saved.settings, kidsTalk } })}
         seconds={saved.settings.seconds}
         ownWords={saved.ownWords ?? {}}
         {blocked}
@@ -163,6 +181,7 @@
     round={screen.round}
     previousBest={screen.previousBest}
     gained={screen.gained}
+    waking={screen.waking}
     {blocked}
     reports={saved.reports?.length ?? 0}
     onChange={changeRound}
@@ -178,8 +197,10 @@
     onChange={(key, state) => update({ ...saved, daily: { ...saved.daily, [key]: state } })}
     onClose={home}
   />
+{:else if screen.name === 'about'}
+  <About onBack={() => (screen = screen.name === 'about' && screen.from === 'data' ? { name: 'data' } : { name: 'home' })} />
 {:else if screen.name === 'badges'}
   <Badges {saved} onBack={home} />
 {:else}
-  <Data {saved} onChange={update} onSend={send} onBack={home} />
+  <Data {saved} onChange={update} onSend={send} onBack={home} onAbout={() => (screen = { name: 'about', from: 'data' })} />
 {/if}

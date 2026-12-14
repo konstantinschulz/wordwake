@@ -71,6 +71,30 @@ export const LETTERS = 'abcdefghijklmnopqrstuvwxyz';
 const FOLD: Record<string, string> = { ä: 'a', ö: 'o', ü: 'u' };
 const loaded = new Map<string, Promise<LetterData>>();
 
+const meaningFiles = new Map<string, Promise<Record<string, string[]>>>();
+
+/**
+ * One or two short meanings of a rare word, from Wiktionary (words/<letter>.meanings.json,
+ * loaded only when asked). Inflected forms find the meanings of their lemma.
+ * Common words have none: they need no explanation.
+ */
+export async function meaningOf(word: string): Promise<string[] | undefined> {
+  const lower = normalize(word);
+  const letter = fileLetter(lower);
+  let file = meaningFiles.get(letter);
+  if (!file) {
+    file = fetch(`./words/${letter}.meanings.json`).then((r) => {
+      if (!r.ok) throw new Error(`words/${letter}.meanings.json: HTTP ${r.status}`);
+      return r.json() as Promise<Record<string, string[]>>;
+    });
+    // Offline or failed: try again next time.
+    file.catch(() => meaningFiles.delete(letter));
+    meaningFiles.set(letter, file);
+  }
+  const [meanings, data] = await Promise.all([file, loadLetter(letter)]);
+  return meanings[lower] ?? meanings[data.lemmas[lower] ?? ''];
+}
+
 /** Lower-case key for a typed word: trimmed, inner spaces removed. */
 export function normalize(input: string): string {
   return input.trim().replace(/\s+/g, '').toLowerCase();

@@ -4,6 +4,7 @@
 
 import type { ThemeChoice } from './theme';
 import type { DailyState } from './daily';
+import type { Reviews } from './review';
 import { normalize } from './dictionary';
 import type { FoundWord, ModeId } from './modes';
 
@@ -28,6 +29,8 @@ export interface Settings {
   reminders?: boolean;
   /** Night or day colours; "auto" (the default) follows the device. */
   theme?: ThemeChoice;
+  /** Chain with children: conversation prompts for the adult (on unless false). */
+  kidsTalk?: boolean;
 }
 
 export interface SavedState {
@@ -49,6 +52,8 @@ export interface SavedState {
   reports?: Report[];
   /** The daily puzzles, by day ("2026-12-15"). */
   daily?: Record<string, DailyState>;
+  /** Missed puzzle words that come back after 1, 3 and 7 days (see review.ts). */
+  review?: Reviews;
 }
 
 export type ReportReason = 'no-word' | 'name' | 'offensive' | 'wrong-link' | 'other';
@@ -173,8 +178,10 @@ export async function importFile(file: File, state: SavedState): Promise<{ state
   // Daily puzzles: what this device has wins, so a backup cannot reopen one.
   const daily = { ...parsed.daily, ...state.daily };
   const blockedWords = { ...parsed.blockedWords, ...state.blockedWords };
+  // Words that come back: this device knows best where they stand.
+  const review = { ...parsed.review, ...state.review };
   const reportKey = (r: Report) => `${r.date} ${r.word}`;
   const ownReports = new Set((state.reports ?? []).map(reportKey));
   const reports = [...(state.reports ?? []), ...(parsed.reports ?? []).filter((r) => !ownReports.has(reportKey(r)))];
-  return { state: { ...state, rounds, ownWords, blockedWords, reports, daily }, added: fresh.length };
+  return { state: { ...state, rounds, ownWords, blockedWords, reports, daily, review }, added: fresh.length };
 }

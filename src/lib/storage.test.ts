@@ -29,4 +29,16 @@ describe('Eigene und gesperrte Wörter', () => {
     // Importing twice does not double the reports.
     expect((await importFile(file, state)).state.reports).toHaveLength(1);
   });
+
+  it('übernimmt wiederkehrende Wörter aus der Sicherung, der Stand des Geräts gewinnt', async () => {
+    const item = (step: number) => ({ word: 'Ampel', mode: 'tongue' as const, step, due: '2026-12-20' });
+    const backup: SavedState = {
+      ...empty(),
+      review: { 'tongue:ampel': item(0), 'kita:bindung': { word: 'Bindung', mode: 'kita', step: 1, due: '2026-12-18' } },
+    };
+    const file = new File([JSON.stringify(backup)], 'backup.json');
+    const { state } = await importFile(file, { ...empty(), review: { 'tongue:ampel': item(2) } });
+    expect(state.review?.['tongue:ampel'].step).toBe(2);
+    expect(state.review?.['kita:bindung'].word).toBe('Bindung');
+  });
 });

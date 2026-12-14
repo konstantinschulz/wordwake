@@ -9,6 +9,8 @@
     word: string;
     /** Where the word came up, shown and sent with a report. */
     context: string;
+    /** Rare words: one or two short meanings (from Wiktionary). */
+    meaning?: string[];
     blocked: boolean;
     /** Whether "Falsches Kettenglied" makes sense (Wortkette). */
     chain: boolean;
@@ -16,7 +18,7 @@
     onReport: (reason: ReportReason, note: string) => void;
     onClose: () => void;
   }
-  let { word, context, blocked, chain, onBlock, onReport, onClose }: Props = $props();
+  let { word, context, meaning, blocked, chain, onBlock, onReport, onClose }: Props = $props();
 
   let dialog: HTMLDialogElement;
   let reporting = $state(false);
@@ -34,6 +36,9 @@
 
 <dialog bind:this={dialog} class="sheet" onclose={onClose} aria-label="„{word}“">
   <h2>{word}</h2>
+  {#if meaning?.length}
+    <p class="meaning" data-testid="sheet-meaning">{meaning.join(' · ')}</p>
+  {/if}
   <p class="muted context">{context}</p>
 
   {#if !reporting}
@@ -71,6 +76,11 @@
 </dialog>
 
 <style>
+  .meaning {
+    margin: 0 0 6px;
+    line-height: 1.4;
+  }
+
   .sheet {
     width: min(520px, calc(100vw - 24px));
     margin: auto auto max(env(safe-area-inset-bottom), 12px);
