@@ -7,8 +7,11 @@ export type SearchModeId = 'letter' | 'prefix';
 export interface ModeInfo {
   id: ModeId;
   title: string;
+  /** The explanation before the start of a round. */
   tagline: string;
-  /** Short text on the mode's tile on the start screen. */
+  /** One short line on the start screen. */
+  blurb: string;
+  /** Short text on the mode's tile on the start screen (ModeIcon draws the symbols). */
   glyph: string;
   /** How a round's prompt is shown (may be empty). */
   display(prompt: string): string;
@@ -54,6 +57,7 @@ export const SEARCH_MODES: Record<SearchModeId, SearchMode> = {
     id: 'letter',
     title: 'Anfangsbuchstabe',
     tagline: 'So viele Wörter mit einem Buchstaben wie möglich',
+    blurb: 'Möglichst viele Wörter mit einem Buchstaben',
     glyph: 'A',
     group: 'play',
     newPrompt: (previous) => pick([...LETTER_POOL], previous),
@@ -64,6 +68,7 @@ export const SEARCH_MODES: Record<SearchModeId, SearchMode> = {
     id: 'prefix',
     title: 'Wortanfang',
     tagline: 'Wörter, die mit einer Silbe beginnen',
+    blurb: 'Wörter, die mit einer Silbe beginnen',
     glyph: 'Sch',
     group: 'play',
     newPrompt: (previous) => pick(PREFIX_POOL, previous),
@@ -81,6 +86,7 @@ export const MODES: Record<ModeId, ModeInfo> = {
     id: 'tongue',
     title: 'Zungenspitze',
     tagline: 'Ein Wort taucht Buchstabe für Buchstabe auf. Wer es früh errät, bekommt mehr Punkte',
+    blurb: 'Ein Wort taucht Buchstabe für Buchstabe auf',
     glyph: 'Z_n',
     display: () => '',
     group: 'play',
@@ -89,6 +95,7 @@ export const MODES: Record<ModeId, ModeInfo> = {
     id: 'chain',
     title: 'Wortkette',
     tagline: 'Haustür → Türklinke → Klinkenputzer: Jedes Substantiv beginnt mit dem Ende des letzten',
+    blurb: 'Haustür → Türklinke → Klinkenputzer …',
     glyph: '→',
     display: (prompt) => (prompt ? `ab ${prompt}` : ''),
     group: 'play',
@@ -97,6 +104,7 @@ export const MODES: Record<ModeId, ModeInfo> = {
     id: 'equality',
     title: 'Gleichstellung',
     tagline: 'Von Frauenwahlrecht bis Lohnlücke: Begriffe erraten, Buchstabe für Buchstabe und mit Umschreibung',
+    blurb: 'Von Frauenwahlrecht bis Lohnlücke',
     glyph: '⚖',
     display: () => '',
     group: 'theme',
@@ -105,6 +113,7 @@ export const MODES: Record<ModeId, ModeInfo> = {
     id: 'kita',
     title: 'Kita & Kindheit',
     tagline: 'Von Eingewöhnung bis Partizipation: Fachbegriffe der frühen Kindheit erraten',
+    blurb: 'Von Eingewöhnung bis Partizipation',
     glyph: 'ABC',
     display: () => '',
     group: 'theme',
@@ -113,6 +122,7 @@ export const MODES: Record<ModeId, ModeInfo> = {
     id: 'kids',
     title: 'Wortkette für Kinder',
     tagline: 'Für Kinder von 4 bis 6: Du liest vor, das Kind sagt das nächste Wort. Ohne Zeit, ausgedachte Wörter sind willkommen',
+    blurb: 'Für 4- bis 6-Jährige, ohne Zeitdruck',
     glyph: '☺',
     display: (prompt) => (prompt ? `ab ${prompt}` : ''),
     group: 'together',

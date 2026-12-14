@@ -65,3 +65,38 @@ test('Bei „Neuer Anfang“ steht die Zeit, bis das neue Wort zu sehen ist', as
   await expect(page.getByTestId('loading')).toBeHidden();
   await expect(time).not.toHaveText(held!, { timeout: 3_000 });
 });
+
+test('Die Zeit pro Runde wird vor dem Start gewählt und bleibt für das nächste Mal', async ({ page }) => {
+  await page.goto('./');
+  await page.getByRole('button', { name: /^Anfangsbuchstabe/ }).click();
+  const time = page.getByTestId('time');
+  await expect(time).toHaveText(/^30\s*s$/);
+  await page.getByRole('button', { name: '90 s' }).click();
+  await expect(page.getByRole('button', { name: '90 s' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(time).toHaveText(/^90\s*s$/);
+
+  // Once the round runs, the choice is gone and the time counts down from 90.
+  await page.getByRole('button', { name: 'Los geht’s' }).click();
+  await expect(page.getByRole('button', { name: '90 s' })).toBeHidden();
+  await expect(time).toHaveText(/^(89|90)\s*s$/);
+  await page.getByRole('button', { name: 'Runde beenden' }).click();
+  await expect(page.getByText(/· 90 s$/)).toBeVisible();
+
+  // The next round starts with the same length.
+  await page.getByRole('button', { name: 'Nochmal' }).click();
+  await expect(time).toHaveText(/^90\s*s$/);
+});
+
+test('Der Himmel wird mit dem Wachheitsgrad heller', async ({ page }) => {
+  const level = () => page.evaluate(() => Number(document.documentElement.style.getPropertyValue('--level')));
+  await page.goto('./');
+  await expect.poll(level).toBe(0);
+  // 1000 different words: "Munter", well along the way.
+  await page.evaluate(() => {
+    const words = Array.from({ length: 1000 }, (_, i) => ({ word: `Wort${i}`, points: 1, source: 'dictionary' }));
+    const round = { id: 'r1', date: new Date().toISOString(), mode: 'letter', prompt: 'w', seconds: 30, words, rejected: [] };
+    localStorage.setItem('wordwake:v1', JSON.stringify({ version: 1, settings: { seconds: 30 }, rounds: [round] }));
+  });
+  await page.reload();
+  await expect.poll(level).toBeGreaterThan(0.6);
+});

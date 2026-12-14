@@ -17,7 +17,7 @@ export class RoundClock {
   /** Running, but held while the next task loads (a new start word). */
   paused = $state(false);
   remaining = $state(0);
-  readonly total: number;
+  total = $state(0);
 
   #endAt = 0;
   #timer: ReturnType<typeof setInterval> | undefined;
@@ -40,6 +40,13 @@ export class RoundClock {
   /** The last quarter of the round, at most 10 seconds. */
   get urgent() {
     return this.phase === 'running' && this.remaining <= Math.min(10_000, this.total / 4);
+  }
+
+  /** A different length, chosen before the start. */
+  setSeconds(seconds: number) {
+    if (this.phase !== 'ready' || seconds * 1000 === this.total) return;
+    this.total = seconds * 1000;
+    this.remaining = this.total;
   }
 
   start() {

@@ -17,10 +17,12 @@
     blocked: Set<string>;
     onFinish: (round: Round) => void;
     onCancel: () => void;
+    /** Another length, chosen before the start. */
+    onSeconds?: (seconds: number) => void;
     /** Theme puzzles: words from a theme list, each with a description. */
     theme?: ThemeId;
   }
-  let { seconds, blocked, onFinish, onCancel, theme }: Props = $props();
+  let { seconds, blocked, onFinish, onCancel, onSeconds, theme }: Props = $props();
 
   const mode = untrack(() => (theme ? MODES[theme] : MODES.tongue));
   const newPuzzle = (exclude: Set<string>) => (theme ? newThemePuzzle(theme, exclude) : newTonguePuzzle(exclude));
@@ -112,6 +114,8 @@
 
 <GameShell
   {clock}
+  {seconds}
+  {onSeconds}
   title={mode.title}
   tagline={theme
     ? `${mode.tagline}. Alle ${REVEAL_MS / 1000} Sekunden erscheint ein weiterer Buchstabe – wer früh errät, bekommt mehr Punkte`
@@ -183,8 +187,16 @@
     color: var(--mist);
   }
 
+  /* A revealed letter turns over like a card. */
   .tile.open {
     border-bottom-color: var(--sun);
-    animation: pop 0.25s ease-out;
+    animation: flip var(--gentle) var(--ease-out);
+  }
+
+  @keyframes flip {
+    from {
+      transform: perspective(200px) rotateX(-90deg);
+      opacity: 0.3;
+    }
   }
 </style>

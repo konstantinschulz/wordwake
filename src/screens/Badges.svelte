@@ -14,6 +14,8 @@
 
   const wake = $derived(wakefulness(saved.rounds));
   const earned = $derived(new Set(BADGES.filter((b) => b.earned(saved)).map((b) => b.id)));
+  // The collected ones first, the open ones after, in their usual order.
+  const sorted = $derived([...BADGES].sort((a, b) => Number(earned.has(b.id)) - Number(earned.has(a.id))));
 </script>
 
 <main>
@@ -42,7 +44,7 @@
     <h2>Abzeichen</h2>
     <p class="muted">{earned.size} von {BADGES.length} gesammelt.</p>
     <ul class="badges" data-testid="badges">
-      {#each BADGES as badge (badge.id)}
+      {#each sorted as badge (badge.id)}
         <li class="card" class:earned={earned.has(badge.id)} aria-label="{badge.title}{earned.has(badge.id) ? '' : ' (noch offen)'}">
           <span class="emoji" aria-hidden="true">{badge.emoji}</span>
           <strong>{badge.title}</strong>
@@ -108,23 +110,40 @@
     margin: 0;
     padding: 0;
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-    gap: 10px;
+    grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+    gap: 8px;
   }
 
   .badges li {
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 4px;
-    padding: 14px 10px;
+    gap: 3px;
+    padding: 10px 6px;
     text-align: center;
-    font-size: 0.9rem;
-    line-height: 1.3;
+    font-size: 0.8rem;
+    line-height: 1.25;
+    border-radius: var(--radius-small);
+    hyphens: auto;
+    overflow-wrap: anywhere;
+  }
+
+  .badges strong {
+    font-size: 0.85rem;
+  }
+
+  /* Open ones step back: quieter frame and text. */
+  .badges li:not(.earned) {
+    background: none;
+    border-style: dashed;
+  }
+
+  .badges li:not(.earned) strong {
+    color: var(--mist);
   }
 
   .badges .emoji {
-    font-size: 2.2rem;
+    font-size: 1.8rem;
     line-height: 1.2;
     /* Open badges: in grey, so there is something to look forward to. */
     filter: grayscale(1);

@@ -171,7 +171,8 @@
         {#if kidsReward.invented}<p class="muted">{kidsReward.invented}</p>{/if}
       </div>
     {/if}
-    <div class="total" class:small={kidsReward}>
+    <!-- A new record or wake level: the sun rises behind the points. -->
+    <div class="total" class:small={kidsReward} class:sunrise={record || gained.level}>
       <strong>{total}</strong>
       <span>{total === 1 ? 'Punkt' : 'Punkte'}</span>
     </div>
@@ -383,10 +384,33 @@
   }
 
   .total {
+    position: relative;
+    isolation: isolate;
     display: flex;
     flex-direction: column;
     align-items: center;
     margin-top: 10px;
+  }
+
+  .total.sunrise::before {
+    content: '';
+    position: absolute;
+    z-index: -1;
+    left: 50%;
+    top: 0;
+    width: 200px;
+    height: 200px;
+    margin: -60px 0 0 -100px;
+    border-radius: 50%;
+    background: radial-gradient(circle, rgb(246 178 94 / 0.5), rgb(224 120 90 / 0.22) 45%, transparent 70%);
+    animation: sunrise 1.6s var(--ease-out) both;
+  }
+
+  @keyframes sunrise {
+    from {
+      opacity: 0;
+      transform: translateY(70px) scale(0.6);
+    }
   }
 
   .total strong {
@@ -538,5 +562,18 @@
     gap: 10px;
     position: sticky;
     bottom: max(env(safe-area-inset-bottom), 12px);
+  }
+
+  /* The words scroll under the buttons: frosted, so the buttons stay clear. */
+  .actions::before {
+    content: '';
+    position: absolute;
+    z-index: -1;
+    inset: -28px -18px calc(-1 * max(env(safe-area-inset-bottom), 18px));
+    background: rgb(31 42 82 / 0.45);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    mask-image: linear-gradient(to bottom, transparent, #000 40%);
+    -webkit-mask-image: linear-gradient(to bottom, transparent, #000 40%);
   }
 </style>

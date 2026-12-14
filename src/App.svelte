@@ -6,7 +6,8 @@
   import Result from './screens/Result.svelte';
   import Data from './screens/Data.svelte';
   import Badges from './screens/Badges.svelte';
-  import { gains, type Gains } from './lib/progress';
+  import { gains, wakefulness, type Gains } from './lib/progress';
+  import { setSky, sky, skyLevel } from './lib/sky.svelte';
   import { shareReminderState } from './lib/notify';
   import { sendReports, type SendResult } from './lib/feedback';
   import {
@@ -38,6 +39,7 @@
   }
 
   function play(mode: ModeId) {
+    sky.boost = 0;
     screen = { name: 'game', mode, key: Date.now() };
   }
 
@@ -47,6 +49,12 @@
     update({ ...saved, rounds: [...saved.rounds, round] });
     screen = { name: 'result', round, previousBest, gained: gains(before, saved) };
   }
+
+  // The sky dawns with the wake level, and during a round and on its result with the points.
+  $effect(() => {
+    const inRound = screen.name === 'game' || screen.name === 'result';
+    setSky(skyLevel(wakefulness(saved.rounds)), inRound ? sky.boost : 0);
+  });
 
   // The service worker cannot read localStorage: tell it what the reminder needs.
   $effect(() => {
@@ -81,6 +89,10 @@
 
   const blocked = $derived(blockedSet(saved));
 
+  function setSeconds(seconds: number) {
+    update({ ...saved, settings: { ...saved.settings, seconds } });
+  }
+
   function home() {
     screen = { name: 'home' };
   }
@@ -90,7 +102,6 @@
   <Home
     {saved}
     onPlay={play}
-    onSeconds={(seconds) => update({ ...saved, settings: { ...saved.settings, seconds } })}
     onData={() => (screen = { name: 'data' })}
     onBadges={() => (screen = { name: 'badges' })}
   />
@@ -104,11 +115,19 @@
         {blocked}
         onFinish={finish}
         onCancel={home}
+        onSeconds={setSeconds}
       />
     {:else if screen.mode === 'tongue'}
-      <TongueGame seconds={saved.settings.seconds} {blocked} onFinish={finish} onCancel={home} />
+      <TongueGame seconds={saved.settings.seconds} {blocked} onFinish={finish} onCancel={home} onSeconds={setSeconds} />
     {:else if screen.mode === 'equality' || screen.mode === 'kita'}
-      <TongueGame theme={screen.mode} seconds={saved.settings.seconds} {blocked} onFinish={finish} onCancel={home} />
+      <TongueGame
+        theme={screen.mode}
+        seconds={saved.settings.seconds}
+        {blocked}
+        onFinish={finish}
+        onCancel={home}
+        onSeconds={setSeconds}
+      />
     {:else}
       <ChainGame
         kids={screen.mode === 'kids'}
@@ -117,6 +136,7 @@
         {blocked}
         onFinish={finish}
         onCancel={home}
+        onSeconds={setSeconds}
       />
     {/if}
   {/key}

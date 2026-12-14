@@ -8,8 +8,10 @@
   and several phone sizes.
 -->
 <script lang="ts">
-  import { onDestroy, tick, type Snippet } from 'svelte';
+  import { onDestroy, tick, untrack, type Snippet } from 'svelte';
   import type { Feedback, RoundClock } from '../lib/clock.svelte';
+  import { DURATIONS } from '../lib/storage';
+  import { sky, skyBoost } from '../lib/sky.svelte';
 
   interface Props {
     clock: RoundClock;
@@ -41,6 +43,9 @@
     untimed?: boolean;
     /** Bigger text, to read out to children. */
     large?: boolean;
+    /** The length of a round, chosen before the start (timed modes). */
+    seconds?: number;
+    onSeconds?: (seconds: number) => void;
   }
   let {
     clock,
@@ -60,7 +65,32 @@
     children,
     untimed = false,
     large = false,
+    seconds,
+    onSeconds,
   }: Props = $props();
+
+  // The length chosen before the start; afterwards it stays.
+  $effect(() => {
+    if (!untimed && seconds) clock.setSeconds(seconds);
+  });
+
+  // Every point lightens the sky a little (see DESIGN.md).
+  $effect(() => {
+    sky.boost = skyBoost(score);
+  });
+
+  // "+3" rising from the score when points come in.
+  let gains = $state<{ id: number; points: number }[]>([]);
+  let lastScore = untrack(() => score);
+  let gainId = 0;
+  $effect(() => {
+    const added = score - lastScore;
+    lastScore = score;
+    if (added <= 0) return;
+    const id = ++gainId;
+    gains = [...gains, { id, points: added }];
+    setTimeout(() => (gains = gains.filter((g) => g.id !== id)), 900);
+  });
 
   let value = $state('');
   let input: HTMLInputElement;
@@ -137,7 +167,10 @@
     {:else}
       <span></span>
     {/if}
-    <div class="score" data-testid="score" aria-live="polite"><strong>{score}</strong> Pkt.</div>
+    <div class="score" data-testid="score" aria-live="polite">
+      <strong>{score}</strong> Pkt.
+      {#each gains as gain (gain.id)}<span class="gain" aria-hidden="true">+{gain.points}</span>{/each}
+    </div>
   </div>
 
   {#if !untimed}
@@ -184,8 +217,18 @@
 
   {#if clock.phase === 'ready' && !pending}
     <div class="ready">
-      <p class="eyebrow">{title}</p>
+      <h1 class="ready-title">{title}</h1>
       <p class="muted">{tagline}.</p>
+      {#if !untimed && seconds && onSeconds}
+        <fieldset class="duration">
+          <legend class="eyebrow">Zeit pro Runde</legend>
+          <div class="segments">
+            {#each DURATIONS as d (d)}
+              <button class:active={d === seconds} aria-pressed={d === seconds} onclick={() => onSeconds(d)}>{d} s</button>
+            {/each}
+          </div>
+        </fieldset>
+      {/if}
       <button class="btn" onclick={startFromButton}>Los geht’s</button>
       {@render readyActions?.()}
     </div>
@@ -261,6 +304,34 @@
     color: var(--mist);
     font-variant-numeric: lining-nums tabular-nums;
     white-space: nowrap;
+  }
+
+  .score {
+    position: relative;
+  }
+
+  /* Points just scored, rising and fading above the score. */
+  .gain {
+    position: absolute;
+    right: 0;
+    top: 60%;
+    font-family: var(--serif);
+    font-weight: 700;
+    font-size: 1.1rem;
+    color: var(--sun);
+    pointer-events: none;
+    animation: rise 0.9s var(--ease-out) forwards;
+  }
+
+  @keyframes rise {
+    from {
+      opacity: 1;
+      transform: translateY(0);
+    }
+    to {
+      opacity: 0;
+      transform: translateY(-30px);
+    }
   }
 
   .time strong,
@@ -396,8 +467,47 @@
     line-height: 1.4;
   }
 
+  .ready-title {
+    font-size: 1.6rem;
+  }
+
   .ready .muted {
     margin-bottom: 8px;
+  }
+
+  .duration {
+    border: 0;
+    margin: 0 0 8px;
+    padding: 0;
+  }
+
+  .duration legend {
+    margin-bottom: 8px;
+    padding: 0;
+  }
+
+  .segments {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    padding: 4px;
+    gap: 4px;
+    border-radius: 999px;
+    background: var(--faint);
+    border: 1px solid var(--line);
+  }
+
+  .segments button {
+    min-height: 40px;
+    border-radius: 999px;
+    font-weight: 600;
+    color: var(--mist);
+    font-variant-numeric: lining-nums tabular-nums;
+    transition: background var(--quick) ease, color var(--quick) ease;
+  }
+
+  .segments button.active {
+    background: var(--paper);
+    color: var(--night);
   }
 
   /* The only part that may end up under the keyboard; it scrolls on its own. */

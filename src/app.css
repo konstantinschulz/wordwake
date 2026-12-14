@@ -1,3 +1,21 @@
+/*
+ * Wordwake's look: a night sky that dawns. See DESIGN.md for the principles;
+ * the tokens below are the only colours, sizes and timings to use.
+ */
+
+/* How light the sky is (src/lib/sky.ts): registered, so changes fade. */
+@property --level {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 0;
+}
+
+@property --boost {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 0;
+}
+
 :root {
   --night: #1f2a52;
   --night-2: #283463;
@@ -20,6 +38,12 @@
   --serif: ui-serif, 'New York', Georgia, 'Times New Roman', serif;
   --sans: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --radius: 16px;
+  --radius-small: 10px;
+
+  /* Motion: short and soft. Everything is off with "reduced motion". */
+  --quick: 0.15s;
+  --gentle: 0.3s;
+  --ease-out: cubic-bezier(0.2, 0.8, 0.3, 1);
 
   color-scheme: dark;
   font-family: var(--sans);
@@ -29,6 +53,9 @@
   background: var(--night);
   -webkit-text-size-adjust: 100%;
   -webkit-tap-highlight-color: transparent;
+  transition:
+    --level 1.6s ease,
+    --boost 1s ease;
 }
 
 * {
@@ -44,10 +71,35 @@ body {
 
 body {
   min-height: 100dvh;
+}
+
+/*
+ * The sky: a layer fixed to the screen behind everything (a fixed background
+ * would scroll away on iPhones, ending in a visible edge on long pages). From
+ * deep night it dawns with the wake level and with each word of a round: the
+ * blue lightens, the glow at the horizon grows and warms. The top stays dark
+ * enough for light text.
+ */
+body::before {
+  --light: min(1, calc(var(--level) * 0.75 + var(--boost) * 0.4));
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
   background:
-    radial-gradient(120% 60% at 50% 115%, rgba(224, 120, 90, 0.35), transparent 70%),
-    linear-gradient(180deg, var(--night) 0%, var(--night-2) 55%, var(--dusk) 100%);
-  background-attachment: fixed;
+    radial-gradient(
+      140% calc(50% + var(--light) * 22%) at 50% 112%,
+      rgb(246 178 94 / calc(var(--light) * 0.42)),
+      transparent 72%
+    ),
+    radial-gradient(120% 60% at 50% 115%, rgb(224 120 90 / calc(0.32 + var(--light) * 0.18)), transparent 70%),
+    linear-gradient(
+      180deg,
+      color-mix(in oklab, var(--night), #34497f calc(var(--light) * 70%)) 0%,
+      color-mix(in oklab, var(--night-2), #4b5592 calc(var(--light) * 65%)) 55%,
+      color-mix(in oklab, var(--dusk), #7a5f8c calc(var(--light) * 60%)) 100%
+    );
 }
 
 #app {

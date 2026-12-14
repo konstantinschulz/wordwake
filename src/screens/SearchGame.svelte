@@ -16,8 +16,10 @@
     blocked: Set<string>;
     onFinish: (round: Round) => void;
     onCancel: () => void;
+    /** Another length, chosen before the start. */
+    onSeconds?: (seconds: number) => void;
   }
-  let { mode: modeId, seconds, ownWords, blocked, onFinish, onCancel }: Props = $props();
+  let { mode: modeId, seconds, ownWords, blocked, onFinish, onCancel, onSeconds }: Props = $props();
 
   // The parent remounts this component for every round, so props are fixed.
   const mode = untrack(() => SEARCH_MODES[modeId]);
@@ -100,6 +102,8 @@
 
 <GameShell
   {clock}
+  {seconds}
+  {onSeconds}
   title={mode.title}
   tagline="{mode.tagline}. Die Zeit läuft ab dem ersten Wort, seltenere Wörter bringen mehr Punkte"
   prompt={mode.display(prompt)}

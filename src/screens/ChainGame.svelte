@@ -20,13 +20,15 @@
     blocked: Set<string>;
     onFinish: (round: Round) => void;
     onCancel: () => void;
+    /** Another length, chosen before the start. */
+    onSeconds?: (seconds: number) => void;
     /**
      * Played with children of 4 to 6: no time limit, big letters, simple
      * start words, and made-up words count (Sonnen|hund).
      */
     kids?: boolean;
   }
-  let { seconds, ownWords, blocked, onFinish, onCancel, kids = false }: Props = $props();
+  let { seconds, ownWords, blocked, onFinish, onCancel, onSeconds, kids = false }: Props = $props();
 
   const mode = untrack(() => (kids ? MODES.kids : MODES.chain));
   // With children, the round lasts until it is ended: a day is long enough.
@@ -191,6 +193,8 @@
 
 <GameShell
   {clock}
+  {seconds}
+  {onSeconds}
   title={mode.title}
   tagline={kids
     ? 'Lies das Wort vor, das Kind sagt ein neues, das damit anfängt: Sonne → Sonnenblume → Blumentopf. Du tippst es ein. Ausgedachte Wörter wie Sonnenhund zählen auch. Es gibt keine Zeit – beende die Runde, wann ihr wollt'

@@ -62,9 +62,13 @@ Zum Testen auf dem Smartphone im selben WLAN: `npm run dev -- --host`. Auf dem S
 
 ## Aufbau
 
+Das Aussehen (Himmel, der mit dem Spielen dämmert, Farben, Schrift, Bewegung) beschreibt [DESIGN.md](DESIGN.md).
+
 - `src/screens/`: Bildschirme (Start, Ergebnis, Verlauf/Sicherung/Info) und je einer pro Spielart: `SearchGame` (Anfangsbuchstabe, Wortanfang), `TongueGame`, `ChainGame`. Svelte 5
 - `src/components/GameShell.svelte`: gemeinsamer Rahmen aller Spiele (Statuszeile, Zeitbalken, Hinweis, Rückmeldung, Eingabe). Alles, was beim Tippen sichtbar sein muss, gehört in den oberen Block.
 - `src/lib/clock.svelte.ts`: Countdown einer Runde
+- `src/lib/sky.svelte.ts`: wie hell der Himmel ist (Wachheitsgrad, Punkte der Runde)
+- `src/components/ModeIcon.svelte`: Symbole der Spiele auf dem Startbildschirm
 - `src/lib/puzzles.ts`: Logik von Zungenspitze und Wortkette
 - `src/lib/dictionary.ts`: Wörterbuch laden (pro Anfangsbuchstabe), Wörter prüfen, Komposita zerlegen, Vorschläge
 - `src/lib/modes.ts`: Spielmodi (Titel, Beschreibung) und Punkte

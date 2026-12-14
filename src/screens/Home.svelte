@@ -1,16 +1,16 @@
 <script lang="ts">
+  import ModeIcon from '../components/ModeIcon.svelte';
   import { GROUP_TITLES, MODES, type ModeGroup, type ModeId } from '../lib/modes';
   import { BADGES, earnedBadges, wakefulness } from '../lib/progress';
-  import { best, streak, DURATIONS, type SavedState } from '../lib/storage';
+  import { best, streak, type SavedState } from '../lib/storage';
 
   interface Props {
     saved: SavedState;
     onPlay: (mode: ModeId) => void;
-    onSeconds: (seconds: number) => void;
     onData: () => void;
     onBadges: () => void;
   }
-  let { saved, onPlay, onSeconds, onData, onBadges }: Props = $props();
+  let { saved, onPlay, onData, onBadges }: Props = $props();
 
   const days = $derived(streak(saved));
   const wake = $derived(wakefulness(saved.rounds));
@@ -52,14 +52,14 @@
 
   {#each groups as { group, modes } (group)}
     <section class="modes" aria-label={GROUP_TITLES[group]}>
-      {#if group !== 'play'}<h2 class="eyebrow">{GROUP_TITLES[group]}</h2>{/if}
+      <h2 class="eyebrow">{GROUP_TITLES[group]}</h2>
       {#each modes as mode (mode.id)}
         {@const record = mode.group === 'together' ? 0 : best(saved, mode.id, seconds)}
         <button class="mode card" onclick={() => onPlay(mode.id)}>
-          <span class="glyph" class:symbol={mode.glyph === '⚖'} aria-hidden="true">{mode.glyph}</span>
+          <ModeIcon mode={mode.id} />
           <span class="text">
             <span class="title">{mode.title}</span>
-            <span class="muted">{mode.tagline}</span>
+            <span class="muted">{mode.blurb}</span>
             {#if record > 0}<span class="record">Rekord ({seconds} s): {record} Punkte</span>{/if}
           </span>
           <span class="go" aria-hidden="true">›</span>
@@ -67,15 +67,6 @@
       {/each}
     </section>
   {/each}
-
-  <fieldset class="duration">
-    <legend class="eyebrow">Zeit pro Runde</legend>
-    <div class="segments">
-      {#each DURATIONS as d (d)}
-        <button class:active={d === seconds} aria-pressed={d === seconds} onclick={() => onSeconds(d)}>{d} s</button>
-      {/each}
-    </div>
-  </fieldset>
 
   <footer>
     <button class="link" onclick={onData}>Verlauf, Sicherung &amp; Info</button>
@@ -165,20 +156,22 @@
   .modes {
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: 8px;
   }
 
   .modes h2 {
-    margin: 6px 0 0;
+    margin: 6px 0 2px;
   }
 
   .mode {
     display: flex;
     align-items: center;
-    gap: 16px;
-    padding: 18px;
+    gap: 14px;
+    padding: 12px 14px;
     text-align: left;
-    transition: transform 0.12s ease, background 0.12s ease;
+    transition:
+      transform var(--quick) ease,
+      background var(--quick) ease;
   }
 
   .mode:active {
@@ -186,87 +179,38 @@
     background: rgba(251, 244, 234, 0.13);
   }
 
-  .glyph {
-    flex: none;
-    width: 58px;
-    height: 58px;
-    border-radius: 14px;
-    display: grid;
-    place-items: center;
-    font-family: var(--serif);
-    font-weight: 700;
-    font-size: 1.5rem;
-    color: var(--night);
-    background: linear-gradient(160deg, var(--sun), var(--dawn));
-  }
-
-  /* The scales are drawn small in most fonts. */
-  .glyph.symbol {
-    font-size: 2.3rem;
-    font-weight: 400;
+  @media (hover: hover) {
+    .mode:hover {
+      background: rgba(251, 244, 234, 0.11);
+    }
   }
 
   .text {
     flex: 1;
     display: flex;
     flex-direction: column;
-    gap: 3px;
+    gap: 2px;
   }
 
   .title {
     font-weight: 700;
-    font-size: 1.15rem;
+    font-size: 1.08rem;
   }
 
   .text .muted {
-    font-size: 0.93rem;
-    line-height: 1.35;
+    font-size: 0.9rem;
+    line-height: 1.3;
   }
 
   .record {
-    margin-top: 4px;
-    font-size: 0.85rem;
+    font-size: 0.82rem;
     color: var(--sun);
   }
 
   .go {
-    font-size: 2rem;
+    font-size: 1.7rem;
     color: var(--mist);
     line-height: 1;
-  }
-
-  .duration {
-    border: 0;
-    margin: 0;
-    padding: 0;
-  }
-
-  .duration legend {
-    margin-bottom: 8px;
-    padding: 0;
-  }
-
-  .segments {
-    display: grid;
-    grid-template-columns: repeat(4, 1fr);
-    padding: 4px;
-    gap: 4px;
-    border-radius: 999px;
-    background: var(--faint);
-    border: 1px solid var(--line);
-  }
-
-  .segments button {
-    min-height: 40px;
-    border-radius: 999px;
-    font-weight: 600;
-    color: var(--mist);
-    font-variant-numeric: lining-nums tabular-nums;
-  }
-
-  .segments button.active {
-    background: var(--paper);
-    color: var(--night);
   }
 
   footer {
