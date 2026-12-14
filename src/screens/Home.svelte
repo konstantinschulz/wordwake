@@ -1,5 +1,6 @@
 <script lang="ts">
   import { GROUP_TITLES, MODES, type ModeGroup, type ModeId } from '../lib/modes';
+  import { BADGES, earnedBadges, wakefulness } from '../lib/progress';
   import { best, streak, DURATIONS, type SavedState } from '../lib/storage';
 
   interface Props {
@@ -7,10 +8,13 @@
     onPlay: (mode: ModeId) => void;
     onSeconds: (seconds: number) => void;
     onData: () => void;
+    onBadges: () => void;
   }
-  let { saved, onPlay, onSeconds, onData }: Props = $props();
+  let { saved, onPlay, onSeconds, onData, onBadges }: Props = $props();
 
   const days = $derived(streak(saved));
+  const wake = $derived(wakefulness(saved.rounds));
+  const badges = $derived(earnedBadges(saved).length);
   const seconds = $derived(saved.settings.seconds);
   const groups = (Object.keys(GROUP_TITLES) as ModeGroup[]).map((group) => ({
     group,
@@ -25,16 +29,25 @@
   </header>
 
   {#if saved.rounds.length > 0}
-    <div class="stats card">
-      <div>
-        <strong>{days}</strong>
-        <span class="muted">{days === 1 ? 'Tag' : 'Tage'} in Folge</span>
-      </div>
-      <div>
-        <strong>{saved.rounds.length}</strong>
-        <span class="muted">{saved.rounds.length === 1 ? 'Runde' : 'Runden'}</span>
-      </div>
-    </div>
+    <!-- Progress beyond the single round: how awake, streak, badges. Opens the badges. -->
+    <button class="progress card" data-testid="progress" onclick={onBadges}>
+      <span class="wake">
+        <span class="wake-emoji" aria-hidden="true">{wake.level.emoji}</span>
+        <span>
+          <strong>{wake.level.title}</strong>
+          <span class="muted">{wake.words} {wake.words === 1 ? 'Wort' : 'Wörter'} geweckt</span>
+        </span>
+      </span>
+      {#if wake.next}
+        <span class="bar" aria-hidden="true"><span style:width="{Math.round(wake.progress * 100)}%"></span></span>
+        <span class="muted small">Noch {wake.next.from - wake.words} bis {wake.next.emoji} {wake.next.title}</span>
+      {/if}
+      <span class="stats">
+        <span><strong>{days}</strong> <span class="muted">{days === 1 ? 'Tag' : 'Tage'} in Folge</span></span>
+        <span><strong>{saved.rounds.length}</strong> <span class="muted">{saved.rounds.length === 1 ? 'Runde' : 'Runden'}</span></span>
+        <span><strong>{badges}</strong> <span class="muted">/ {BADGES.length} Abzeichen ›</span></span>
+      </span>
+    </button>
   {/if}
 
   {#each groups as { group, modes } (group)}
@@ -91,21 +104,61 @@
     line-height: 1.4;
   }
 
-  .stats {
+  .progress {
     display: flex;
+    flex-direction: column;
+    gap: 8px;
     padding: 14px 18px;
-    gap: 28px;
+    text-align: left;
   }
 
-  .stats div {
+  .wake {
     display: flex;
-    align-items: baseline;
-    gap: 8px;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .wake > span:last-child {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .wake strong {
+    font-size: 1.1rem;
+  }
+
+  .wake-emoji {
+    font-size: 2.2rem;
+    line-height: 1;
+  }
+
+  .bar {
+    height: 6px;
+    border-radius: 3px;
+    background: var(--line);
+    overflow: hidden;
+  }
+
+  .bar span {
+    display: block;
+    height: 100%;
+    background: var(--sun);
+  }
+
+  .small {
+    font-size: 0.85rem;
+  }
+
+  .stats {
+    display: flex;
+    flex-wrap: wrap;
+    column-gap: 20px;
+    row-gap: 4px;
   }
 
   .stats strong {
     font-family: var(--serif);
-    font-size: 1.6rem;
+    font-size: 1.4rem;
     color: var(--sun);
   }
 

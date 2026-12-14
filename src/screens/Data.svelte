@@ -1,6 +1,8 @@
 <script lang="ts">
   import { DIRECT, reportText, type SendResult } from '../lib/feedback';
   import { MODES } from '../lib/modes';
+  import { disableReminders, enableReminders, remindersSupported } from '../lib/notify';
+  import { REMINDER_DAYS } from '../lib/reminder.js';
   import {
     exportFile,
     importFile,
@@ -36,6 +38,29 @@
 
   let message = $state('');
   let fileInput: HTMLInputElement;
+
+  // The gentle reminder: only where the browser can do it without a server.
+  let canRemind = $state<boolean | null>(null);
+  let reminderMessage = $state('');
+  void remindersSupported().then((ok) => (canRemind = ok));
+  const reminders = $derived(saved.settings.reminders ?? false);
+
+  async function toggleReminders() {
+    if (reminders) {
+      await disableReminders();
+      onChange({ ...saved, settings: { ...saved.settings, reminders: false } });
+      reminderMessage = 'Erinnerung ist aus.';
+      return;
+    }
+    const result = await enableReminders();
+    if (result === 'on') onChange({ ...saved, settings: { ...saved.settings, reminders: true } });
+    reminderMessage = {
+      on: 'Erinnerung ist an. Bis bald – oder bis zum Witz.',
+      denied: 'Ohne Erlaubnis für Mitteilungen geht es nicht. Du kannst sie in den Einstellungen des Browsers erteilen.',
+      install: 'Das klappt nur, wenn Wordwake auf dem Home-Bildschirm installiert ist.',
+      unsupported: 'Dieser Browser kann leider nicht erinnern.',
+    }[result];
+  }
 
   const recent = $derived(saved.rounds.slice(-30).reverse());
   const ownWords = $derived(Object.values(saved.ownWords ?? {}).sort((a, b) => a.localeCompare(b, 'de')));
@@ -99,6 +124,27 @@
       </p>
     </section>
   {/if}
+
+  <section>
+    <h2>Erinnerung</h2>
+    {#if canRemind}
+      <p class="muted">
+        Hast du {REMINDER_DAYS} Tage nicht gespielt, meldet sich Wordwake einmal mit einem kleinen Witz oder einer
+        Wortkuriosität. Danach ist Ruhe, bis du wieder gespielt hast.
+      </p>
+      <div class="row">
+        <button class="btn ghost" aria-pressed={reminders} onclick={toggleReminders}>
+          {reminders ? 'Erinnerung ausschalten' : 'Erinnerung einschalten'}
+        </button>
+      </div>
+    {:else if canRemind === false}
+      <p class="muted">
+        Eine Erinnerung nach einer Spielpause kann dieser Browser nicht verschicken (zum Beispiel Safari auf dem
+        iPhone). In Chrome auf Android geht es, wenn Wordwake auf dem Home-Bildschirm installiert ist.
+      </p>
+    {/if}
+    {#if reminderMessage}<p class="message" role="status">{reminderMessage}</p>{/if}
+  </section>
 
   <section>
     <h2>Sicherung</h2>

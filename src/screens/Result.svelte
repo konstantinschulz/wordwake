@@ -2,6 +2,7 @@
   import { suggestions, normalize, type Entry, type Tier } from '../lib/dictionary';
   import { THEMES } from '../lib/themes';
   import { inventedPraise, kidsLevel } from '../lib/rewards';
+  import type { Gains } from '../lib/progress';
   import { isChainMode, isSearchMode, isTongueMode, MODES, MANUAL_POINTS, TIER_LABEL } from '../lib/modes';
   import WordSheet from '../components/WordSheet.svelte';
   import { DIRECT, reportContext, type SendResult } from '../lib/feedback';
@@ -11,6 +12,8 @@
   interface Props {
     round: Round;
     previousBest: number;
+    /** New badges and wake level this round brought. */
+    gained?: Gains;
     /** The round changed because `word` was confirmed (`add`) or retracted. */
     onChange: (round: Round, word: string, add: boolean) => void;
     /** Words the player blocked (normalized). */
@@ -24,7 +27,7 @@
     onAgain: () => void;
     onHome: () => void;
   }
-  let { round, previousBest, onChange, blocked, reports, onBlock, onReport, onSend, onAgain, onHome }: Props =
+  let { round, previousBest, gained = { badges: [] }, onChange, blocked, reports, onBlock, onReport, onSend, onAgain, onHome }: Props =
     $props();
 
   const mode = $derived(MODES[round.mode]);
@@ -186,6 +189,21 @@
       {/each}
     </p>
   </header>
+
+  {#if gained.level || gained.badges.length > 0}
+    <!-- What the round brought beyond its points. -->
+    <section class="gains card" data-testid="gains">
+      {#if gained.level}
+        <p class="pop"><span class="gain-emoji">{gained.level.emoji}</span> Neuer Wachheitsgrad: <strong>{gained.level.title}</strong>!</p>
+      {/if}
+      {#each gained.badges as badge (badge.id)}
+        <p class="pop">
+          <span class="gain-emoji">{badge.emoji}</span>
+          <span>Neues Abzeichen: <strong>{badge.title}</strong><br /><span class="muted small">{badge.text}</span></span>
+        </p>
+      {/each}
+    </section>
+  {/if}
 
   {#if round.words.length > 0}
     <section>
@@ -425,6 +443,27 @@
   }
 
   /* Wortkette: arrows between the links. */
+  .gains {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 14px 16px;
+    border-color: var(--sun);
+  }
+
+  .gains p {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin: 0;
+    line-height: 1.35;
+  }
+
+  .gain-emoji {
+    font-size: 2rem;
+    line-height: 1;
+  }
+
   .reward {
     display: flex;
     flex-direction: column;

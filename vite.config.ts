@@ -19,8 +19,9 @@ function commit(): string {
 }
 
 /**
- * Emits sw.js from src/sw.js with the list of built files filled in, so the
- * service worker can precache the app shell without a plugin dependency.
+ * Emits sw.js from src/sw.js with the list of built files and the reminder
+ * logic (src/lib/reminder.js) filled in, so the service worker can precache
+ * the app shell without a plugin dependency.
  */
 function serviceWorker(): Plugin {
   return {
@@ -35,7 +36,9 @@ function serviceWorker(): Plugin {
       const source = readFileSync('src/sw.js', 'utf8')
         .replace('__APP_VERSION__', appHash)
         .replace('__WORDS_VERSION__', wordsHash.digest('hex').slice(0, 10))
-        .replace('__SHELL__', JSON.stringify([...shell, './manifest.webmanifest', './icons/icon-192.png', './icons/apple-touch-icon.png']));
+        .replace('__SHELL__', JSON.stringify([...shell, './manifest.webmanifest', './icons/icon-192.png', './icons/apple-touch-icon.png']))
+        // The reminder logic, shared with the app: a module there, plain code here.
+        .replace('// __REMINDER__ (src/lib/reminder.js, filled in by the build)', readFileSync('src/lib/reminder.js', 'utf8').replace(/^export /gm, ''));
       this.emitFile({ type: 'asset', fileName: 'sw.js', source });
     },
   };

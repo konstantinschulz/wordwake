@@ -3,10 +3,14 @@
 //   * app shell (HTML, JS, CSS, icons): precached on install, cache-first
 //   * word lists (words/*.json): cached the first time they are fetched
 //   * page navigations: network first, so updates arrive, cache when offline
+//   * one gentle reminder after a break, if the player turned it on: the
+//     browser wakes the worker now and then (periodicsync), see reminder.js
 
 const APP_CACHE = 'wordwake-app-__APP_VERSION__';
 const WORDS_CACHE = 'wordwake-words-__WORDS_VERSION__';
 const SHELL = __SHELL__;
+
+// __REMINDER__ (src/lib/reminder.js, filled in by the build)
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -24,7 +28,7 @@ self.addEventListener('activate', (event) => {
       .then((keys) =>
         Promise.all(
           keys
-            .filter((k) => k.startsWith('wordwake-') && k !== APP_CACHE && k !== WORDS_CACHE)
+            .filter((k) => k.startsWith('wordwake-') && k !== APP_CACHE && k !== WORDS_CACHE && k !== META_CACHE)
             .map((k) => caches.delete(k)),
         ),
       )
@@ -63,5 +67,33 @@ self.addEventListener('fetch', (event) => {
           }),
       ),
     ),
+  );
+});
+
+self.addEventListener('periodicsync', (event) => {
+  if (event.tag === SYNC_TAG) event.waitUntil(remind());
+});
+
+/** Shows the reminder once per break, if it is on and the last round is long enough ago. */
+async function remind() {
+  const cache = await caches.open(META_CACHE);
+  const hit = await cache.match(META_URL);
+  const meta = hit ? await hit.json() : undefined;
+  if (!shouldRemind(meta, new Date())) return;
+  const teaser = pickTeaser(Math.random());
+  await self.registration.showNotification(teaser.title, {
+    body: teaser.body,
+    icon: './icons/icon-192.png',
+    tag: SYNC_TAG,
+  });
+  await cache.put(META_URL, new Response(JSON.stringify({ ...meta, remindedFor: meta.lastPlayed })));
+}
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  event.waitUntil(
+    self.clients
+      .matchAll({ type: 'window', includeUncontrolled: true })
+      .then((windows) => (windows[0] ? windows[0].focus() : self.clients.openWindow('./'))),
   );
 });

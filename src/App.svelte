@@ -5,6 +5,9 @@
   import ChainGame from './screens/ChainGame.svelte';
   import Result from './screens/Result.svelte';
   import Data from './screens/Data.svelte';
+  import Badges from './screens/Badges.svelte';
+  import { gains, type Gains } from './lib/progress';
+  import { shareReminderState } from './lib/notify';
   import { sendReports, type SendResult } from './lib/feedback';
   import {
     best,
@@ -22,8 +25,9 @@
   type Screen =
     | { name: 'home' }
     | { name: 'game'; mode: ModeId; key: number }
-    | { name: 'result'; round: Round; previousBest: number }
-    | { name: 'data' };
+    | { name: 'result'; round: Round; previousBest: number; gained: Gains }
+    | { name: 'data' }
+    | { name: 'badges' };
 
   let saved: SavedState = $state(load());
   let screen: Screen = $state({ name: 'home' });
@@ -39,9 +43,15 @@
 
   function finish(round: Round) {
     const previousBest = best(saved, round.mode, round.seconds);
+    const before = saved;
     update({ ...saved, rounds: [...saved.rounds, round] });
-    screen = { name: 'result', round, previousBest };
+    screen = { name: 'result', round, previousBest, gained: gains(before, saved) };
   }
+
+  // The service worker cannot read localStorage: tell it what the reminder needs.
+  $effect(() => {
+    void shareReminderState(saved.settings.reminders ?? false, saved.rounds.at(-1)?.date).catch(() => undefined);
+  });
 
   /** A word was confirmed (`add`) or retracted after a round: update the round and the own word list. */
   function changeRound(round: Round, word: string, add: boolean) {
@@ -82,6 +92,7 @@
     onPlay={play}
     onSeconds={(seconds) => update({ ...saved, settings: { ...saved.settings, seconds } })}
     onData={() => (screen = { name: 'data' })}
+    onBadges={() => (screen = { name: 'badges' })}
   />
 {:else if screen.name === 'game'}
   {#key screen.key}
@@ -113,6 +124,7 @@
   <Result
     round={screen.round}
     previousBest={screen.previousBest}
+    gained={screen.gained}
     {blocked}
     reports={saved.reports?.length ?? 0}
     onChange={changeRound}
@@ -122,6 +134,8 @@
     onAgain={() => screen.name === 'result' && play(screen.round.mode)}
     onHome={home}
   />
+{:else if screen.name === 'badges'}
+  <Badges {saved} onBack={home} />
 {:else}
   <Data {saved} onChange={update} onSend={send} onBack={home} />
 {/if}

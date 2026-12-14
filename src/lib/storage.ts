@@ -22,6 +22,8 @@ export interface Round {
 
 export interface Settings {
   seconds: number;
+  /** One gentle reminder after a few days without a round (see notify.ts). */
+  reminders?: boolean;
 }
 
 export interface SavedState {
