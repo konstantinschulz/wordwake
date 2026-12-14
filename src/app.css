@@ -112,8 +112,8 @@
   --mist: #4f5878;
   --faint: rgb(255 255 255 / 0.55);
   --line: rgb(31 42 82 / 0.14);
-  --ok: #23774a;
-  --warn: #b14a2b;
+  --ok: #1b6640;
+  --warn: #a03e21;
   --tier-1: #5b6385;
   --tier-2: #2a6fa8;
   --tier-3: #a5560b;
@@ -152,6 +152,9 @@ body {
 
 body {
   min-height: 100dvh;
+  /* Large text or zoom on a narrow phone: long German words break (with a hyphen) instead of sticking out. */
+  overflow-wrap: break-word;
+  hyphens: auto;
 }
 
 /*
@@ -185,6 +188,8 @@ body::before {
 
 #app {
   max-width: 560px;
+  /* Decoration that reaches into the page margin (the frosted strip behind buttons) never makes the page scroll sideways. */
+  overflow-x: clip;
   margin: 0 auto;
   min-height: 100dvh;
   padding: max(env(safe-area-inset-top), 16px) max(env(safe-area-inset-right), 18px)
@@ -222,7 +227,10 @@ button:disabled {
   justify-content: center;
   gap: 8px;
   min-height: 52px;
-  padding: 0 22px;
+  max-width: 100%;
+  min-width: 0;
+  padding: 6px 22px;
+  text-align: center;
   border-radius: 999px;
   font-weight: 650;
   font-size: 1.05rem;

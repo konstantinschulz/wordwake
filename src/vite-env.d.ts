@@ -12,4 +12,6 @@ interface ImportMetaEnv {
   readonly VITE_PUSH_URL?: string;
   /** Its public VAPID key (base64url). Both must be set, see src/lib/notify.ts. */
   readonly VITE_VAPID_PUBLIC_KEY?: string;
+  /** The imprint (name, address, contact), shown on the privacy page; line breaks are kept. */
+  readonly VITE_IMPRINT?: string;
 }

@@ -16,6 +16,19 @@ const TARGET: string | undefined = import.meta.env.VITE_FEEDBACK_URL || undefine
 /** Whether the reports go straight to the developer (or to the share sheet). */
 export const DIRECT = !!TARGET;
 
+/** Where reports go, for the privacy page: "docs.google.com", "E-Mail", or undefined (share sheet). */
+export const TARGET_NAME: string | undefined = !TARGET
+  ? undefined
+  : TARGET.startsWith('mailto:')
+    ? 'E-Mail'
+    : (() => {
+        try {
+          return new URL(TARGET.replace('{text}', '')).hostname;
+        } catch {
+          return undefined;
+        }
+      })();
+
 /** The reports as plain text, one per line. */
 export function reportText(reports: Report[]): string {
   const lines = reports.map((r) => {

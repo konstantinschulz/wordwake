@@ -3,7 +3,7 @@
   import { untrack } from 'svelte';
   import GameShell from '../components/GameShell.svelte';
   import { feedback as say, RoundClock, type Feedback } from '../lib/clock.svelte';
-  import { lookup, normalize } from '../lib/dictionary';
+  import { fileLetter, loadLetter, lookup, normalize } from '../lib/dictionary';
   import { MANUAL_POINTS, scoreLookup, SEARCH_MODES, TIER_LABEL, type FoundWord, type SearchModeId } from '../lib/modes';
   import type { Round } from '../lib/storage';
 
@@ -34,6 +34,18 @@
   let feedback: Feedback | null = $state(null);
   const pending = new Set<Promise<void>>();
   const clock = untrack(() => new RoundClock(seconds, () => void end()));
+
+  // The word file of the letter, loaded before the start: on a slow connection
+  // the clock waits for it ("Einen Moment …") instead of eating into the round.
+  let loadedFor = $state('');
+  $effect(() => {
+    const current = prompt;
+    void loadLetter(fileLetter(normalize(current)))
+      .catch(() => undefined) // offline without the file: words are checked as unknown, as before
+      .then(() => {
+        if (prompt === current) loadedFor = current;
+      });
+  });
 
   const score = $derived(entries.reduce((sum, e) => sum + (e.state === 'found' ? e.found.points : 0), 0));
 
@@ -110,6 +122,7 @@
   {score}
   {feedback}
   onSubmit={submit}
+  waiting={loadedFor !== prompt}
   {onCancel}
 >
   {#snippet readyActions()}

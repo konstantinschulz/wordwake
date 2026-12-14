@@ -651,7 +651,7 @@
   .actions {
     margin-top: auto;
     display: grid;
-    grid-template-columns: 2fr 1fr;
+    grid-template-columns: 2fr minmax(0, 1fr);
     gap: 10px;
     position: sticky;
     bottom: max(env(safe-area-inset-bottom), 12px);

@@ -4,6 +4,10 @@
  */
 import { expect, test } from '@playwright/test';
 
+// The delayed word files below are set with page.route, which does not see
+// requests a service worker answers: without one, every file takes the slow road.
+test.use({ serviceWorkers: 'block' });
+
 test('Die Zeit läuft erst, wenn das erste Wort der Wortkette zu sehen ist', async ({ page }) => {
   // Word files arrive late, as on a slow mobile connection.
   await page.route('**/words/*.json', async (route) => {
@@ -99,4 +103,17 @@ test('Der Himmel wird mit dem Wachheitsgrad heller', async ({ page }) => {
   });
   await page.reload();
   await expect.poll(level).toBeGreaterThan(0.6);
+});
+
+test('Beim ersten Besuch zeigt der Start, womit man anfangen kann', async ({ page }) => {
+  await page.goto('./');
+  await expect(page.getByTestId('welcome')).toContainText('Tagesrätsel');
+  await expect(page.getByRole('button', { name: /^Zungenspitze/ })).toContainText('Tipp');
+  // After the first round the hint is gone.
+  await page.getByRole('button', { name: /^Zungenspitze/ }).click();
+  await page.getByRole('button', { name: 'Los geht’s' }).click();
+  await page.getByRole('button', { name: 'Runde beenden' }).click();
+  await page.getByRole('button', { name: 'Spielauswahl' }).click();
+  await expect(page.getByTestId('welcome')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^Zungenspitze/ })).not.toContainText('Tipp');
 });

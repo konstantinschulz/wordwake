@@ -1,7 +1,7 @@
 {
   "name": "wordwake",
   "private": true,
-  "version": "2026.12.11",
+  "version": "2026.12.12",
   "type": "module",
   "scripts": {
     "predev": "python3 tools/build_words.py --if-missing",
@@ -12,9 +12,11 @@
     "check": "svelte-check --tsconfig ./tsconfig.json",
     "words": "python3 tools/build_words.py",
     "test": "npm run build && vitest run && playwright test",
-    "test:unit": "python3 tools/build_words.py --if-missing && vitest run"
+    "test:unit": "python3 tools/build_words.py --if-missing && vitest run",
+    "chain-starts": "CHAIN_STARTS=write vitest run src/lib/chain-starts.test.ts -t computes"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
     "@playwright/test": "^1.65.2",
     "@sveltejs/vite-plugin-svelte": "^7.3.3",
     "@tsconfig/svelte": "^5.0.9",

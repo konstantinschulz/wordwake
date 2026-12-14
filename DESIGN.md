@@ -83,3 +83,7 @@ Die Momente: Chip erscheint (`.pop`), „+3“ steigt über der Punktzahl auf, B
 ## Prüfen
 
 Nach Änderungen an der Optik Screenshots auf Handygröße (390 × 844) ansehen: Startbildschirm, Spiel, Ergebnis, Tagesrätsel und Abzeichen. Jeweils bei Nacht und bei Tag, einmal ohne gespielte Runden und einmal mit hohem Wachheitsgrad. Die Browser-Tests prüfen, dass die Tastatur nichts Wichtiges verdeckt (`tests/keyboard.spec.ts`).
+
+**Barrierefreiheit:** `tests/a11y.spec.ts` prüft jeden Bildschirm in beiden Himmeln mit axe-core (WCAG 2.1 AA). Neue Farben also immer bei Tag *und* Nacht prüfen; `--ok` und `--warn` sind im Tag-Himmel deshalb dunkler. Gedämpfte Einträge (noch nicht erreichte Stufen) werden mit `--mist` leiser, nicht mit `opacity`, sonst reicht der Kontrast nicht. Grafiken, die etwas aussagen (Buchstabenkacheln, Fortschrittspunkte), bekommen `role="img"` und eine Beschreibung.
+
+**Großer Text und Zoom:** Bei 200 % Zoom ist ein Handy nur noch etwa 195 px breit. Nichts darf dann seitlich überstehen: Flex- und Grid-Spalten mit Text brauchen `min-width: 0` bzw. `minmax(0, 1fr)`, lange Wörter trennen (`hyphens: auto` am `body`). Unter 300 px Breite treten auf dem Start die Symbole zurück.

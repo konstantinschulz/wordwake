@@ -170,7 +170,8 @@
     // With children: the animal grows, and every new one is cheered.
     const level = kidsLevel(found.length);
     if (kids && level.from === found.length) feedback = say('good', `${level.emoji} ${level.cheer}`);
-    void checkDeadEnd(result.next, `+${result.points} ${result.word}`);
+    // Should the hint about a dead end replace this, it keeps what was said about the word.
+    void checkDeadEnd(result.next, `+${result.points} ${result.word} · ${label}`);
   }
 
   function rejection(reason: ChainRejection, text: string, link: string): string {

@@ -11,9 +11,13 @@
   let { word, shown }: Props = $props();
 
   const letters = $derived([...word.toUpperCase()]);
+  // For screen readers: the pattern, as one image: "S, Lücke, R, Lücke …".
+  const label = $derived(
+    `Gesuchtes Wort, ${letters.length} Buchstaben: ${letters.map((l, i) => (shown.has(i) ? l : 'Lücke')).join(', ')}`,
+  );
 </script>
 
-<div class="tiles" style:--n={letters.length} aria-label="Gesuchtes Wort, {letters.length} Buchstaben">
+<div class="tiles" style:--n={letters.length} role="img" aria-label={label}>
   {#each letters as letter, i (i)}
     <span class="tile" class:open={shown.has(i)}>{shown.has(i) ? letter : ''}</span>
   {/each}

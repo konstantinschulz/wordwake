@@ -9,7 +9,7 @@
   let { mode }: { mode: ModeId } = $props();
 </script>
 
-<span class="icon" aria-hidden="true">
+<span class="icon mode-icon" aria-hidden="true">
   {#if mode === 'chain'}
     <!-- Two links of a chain. -->
     <svg viewBox="0 0 32 32">

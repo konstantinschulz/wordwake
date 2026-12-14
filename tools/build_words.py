@@ -38,7 +38,8 @@ them or with a longer noun (not Mus|tang, Pol|ster). m, e and l hold the word st
 word_structure().
 Next to each, public/words/<letter>.meanings.json maps the rare words the app
 may show (tier 3, and tier 4 still in use) to one or two short meanings from
-Wiktionary: {"quacksalber": ["abwertend: jemand, der …"]}.
+Wiktionary: {"quacksalber": ["abwertend: jemand, der …"]}. j lists the uncommon
+words that are jargon (Anamnese, see is_jargon()): Zungenspitze leaves them out.
 Words starting with Ä/Ö/Ü are filed under A/O/U.
 
 Usage: python3 tools/build_words.py [--if-missing | --newest-dump]
@@ -383,6 +384,7 @@ def word_structure(words_path: Path, dump: Path) -> dict[str, dict[str, object]]
     heads += Counter({form: heads[lemma] for form, lemma in data["forms"].items() if heads[lemma]})
     out["heads"] = heads
     out["meanings"] = data["meanings"]
+    out["classical"] = set(data["classical"])
     # Nouns Wiktionary has an entry for (Klinkenputzer, Putzerfisch), not names
     # from films or inflected forms (Ballsäle, Bankkonten).
     out["lemmas"] = (
@@ -581,6 +583,25 @@ def with_wiktionary_nouns(words_path: Path, dump: Path) -> Path:
     return merged
 
 
+# Fields whose uncommon words are mostly jargon: a Zungenspitze puzzle should be
+# a word one once knew, not one only doctors and chemists know (Anamnese).
+JARGON_FIELDS = {
+    "Medizin", "Anatomie", "Pathologie", "Physiologie", "Chemie", "Biochemie", "Pharmazie", "Pharmakologie",
+    "Mikrobiologie", "Genetik", "Immunologie", "Neurologie", "Kardiologie", "Dermatologie", "Onkologie",
+    "Psychiatrie", "Mineralogie", "Kristallographie", "fachsprachlich",
+}
+# Endings of medical terms, for those whose Herkunft names no language (Amyloidose).
+JARGON_ENDING = re.compile(r"(ose|itis|ämie|om|ektomie|pathie|algie|urie|plegie)$")
+
+
+def is_jargon(word: str, meanings: list[str], classical: set[str]) -> bool:
+    """An uncommon word whose main meaning is labelled with a jargon field, of Greek or
+    Latin origin or with a medical ending: Anamnese, Amyloidose; not Verstauchung."""
+    label = re.match(r"([^:]{2,60}): ", meanings[0])
+    fields = set(label.group(1).split(", ")) if label else set()
+    return bool(fields & JARGON_FIELDS) and (word in classical or bool(JARGON_ENDING.search(word.lower())))
+
+
 def main() -> None:
     if "--newest-dump" in sys.argv[1:]:
         url, _ = _newest_dump(os.environ.get("WIKTIONARY_DUMP"))
@@ -655,6 +676,7 @@ def main() -> None:
         seen = set()
         words, tier_str, hidden, in_use, rare, unlisted = [], [], [], [], [], []
         meanings: dict[str, list[str]] = {}
+        technical = []
         for word in sorted(buckets[letter], key=lambda w: (w.lower(), w)):
             key = word.lower()
             if key in seen:
@@ -679,6 +701,8 @@ def main() -> None:
             )
             if suggestible and word in structure["meanings"]:
                 meanings[key] = structure["meanings"][word]
+                if tier == 3 and is_jargon(word, structure["meanings"][word], structure["classical"]):
+                    technical.append(len(words))
             words.append(word)
             tier_str.append(str(buckets[letter][word]))
         data = {
@@ -695,6 +719,7 @@ def main() -> None:
             "m": structure["m"][letter],
             "e": sorted(structure["e"][letter]),
             "l": structure["l"][letter],
+            "j": technical,
         }
         (OUT / f"{letter}.json").write_text(
             json.dumps(data, ensure_ascii=False, separators=(",", ":")),

@@ -10,10 +10,11 @@
     onPlay: (mode: ModeId) => void;
     onData: () => void;
     onAbout: () => void;
+    onPrivacy: () => void;
     onBadges: () => void;
     onDaily: () => void;
   }
-  let { saved, onPlay, onData, onBadges, onAbout, onDaily }: Props = $props();
+  let { saved, onPlay, onData, onBadges, onAbout, onPrivacy, onDaily }: Props = $props();
 
   // Today's puzzle: new, begun, guessed or not.
   const today = dayKey();
@@ -29,6 +30,11 @@
           ? `Erraten mit ${todays.revealed} von ${dailyLength} Buchstaben ✓`
           : 'Heute nicht erraten – morgen gibt’s ein neues',
   );
+
+  // First visit: no round, no daily puzzle yet. A short hint where to begin.
+  const newcomer = $derived(saved.rounds.length === 0 && Object.keys(saved.daily ?? {}).length === 0);
+  /** The game to try after the daily puzzle: the one the app is named for. */
+  const FIRST_GAME = 'tongue';
 
   const days = $derived(streak(saved));
   const wake = $derived(wakefulness(saved.rounds));
@@ -47,6 +53,13 @@
   </header>
 
   <!-- The daily puzzle: the same word for everyone, a reason to come back each day. -->
+  {#if newcomer}
+    <p class="welcome" data-testid="welcome">
+      👋 Neu hier? Fang mit dem <strong>Tagesrätsel</strong> an: ein Wort, ohne Zeitdruck. Danach probier die
+      <strong>Zungenspitze</strong>.
+    </p>
+  {/if}
+
   <button class="daily card" class:fresh={!todays?.done} data-testid="daily" onclick={onDaily}>
     <span class="daily-number" aria-hidden="true"><small>Nr.</small>{dailyNumber(today)}</span>
     <span class="text">
@@ -87,7 +100,9 @@
         <button class="mode card" onclick={() => onPlay(mode.id)}>
           <ModeIcon mode={mode.id} />
           <span class="text">
-            <span class="title">{mode.title}</span>
+            <span class="title"
+              >{mode.title}{#if newcomer && mode.id === FIRST_GAME}<span class="new">Tipp</span>{/if}</span
+            >
             <span class="muted">{mode.blurb}</span>
             {#if record > 0}<span class="record">Rekord ({seconds} s): {record} Punkte</span>{/if}
           </span>
@@ -100,6 +115,7 @@
   <footer>
     <button class="link" onclick={onData}>Verlauf, Sicherung &amp; Info</button>
     <button class="link" onclick={onAbout}>Was steckt dahinter?</button>
+    <button class="link" onclick={onPrivacy}>Datenschutz</button>
   </footer>
 </main>
 
@@ -116,8 +132,10 @@
   }
 
   h1 {
-    font-size: 2.6rem;
+    /* Shrinks on very narrow screens (zoomed text), so "Wordwake" stays one word. */
+    font-size: min(2.6rem, 13vw);
   }
+
 
   header p {
     margin: 6px 0 0;
@@ -223,8 +241,15 @@
     font-weight: 600;
   }
 
+  .welcome {
+    margin: 0;
+    line-height: 1.45;
+  }
+
   .new {
     margin-left: 8px;
+    white-space: nowrap;
+    hyphens: none;
     padding: 2px 8px;
     border-radius: 999px;
     font-family: var(--sans);
@@ -269,6 +294,7 @@
 
   .text {
     flex: 1;
+    min-width: 0;
     display: flex;
     flex-direction: column;
     gap: 2px;
@@ -301,5 +327,19 @@
     flex-wrap: wrap;
     justify-content: center;
     gap: 4px 20px;
+  }
+
+  /* Very narrow (large zoom on a phone): the text gets the room, the symbols step aside. */
+  @media (max-width: 300px) {
+    .mode :global(.mode-icon),
+    .daily-number,
+    .go {
+      display: none;
+    }
+
+    .mode,
+    .daily {
+      padding: 10px 12px;
+    }
   }
 </style>

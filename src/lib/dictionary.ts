@@ -18,6 +18,8 @@ export interface Entry {
    * (Bankkonten). Counts when typed; the word chain does not suggest it.
    */
   unlisted?: true;
+  /** Uncommon jargon (Anamnese, Amyloidose): counts, but is no Zungenspitze puzzle. */
+  jargon?: true;
   /** Other gender forms shown with a suggestion: Staatsanwalt · Staatsanwältin. */
   variants?: string[];
 }
@@ -71,6 +73,25 @@ export const LETTERS = 'abcdefghijklmnopqrstuvwxyz';
 const FOLD: Record<string, string> = { ä: 'a', ö: 'o', ü: 'u' };
 const loaded = new Map<string, Promise<LetterData>>();
 
+// Files a game is waiting for, and the background download for offline use
+// (warmCache): the game always goes first. On a slow connection the two would
+// otherwise share the bandwidth, and the first puzzle would take seconds longer.
+let foreground = 0;
+let warming: AbortController | null = null;
+
+function foregroundFetch(url: string): Promise<Response> {
+  foreground++;
+  warming?.abort();
+  const done = () => void foreground--;
+  return fetch(url).then(
+    (r) => (done(), r),
+    (e) => {
+      done();
+      throw e;
+    },
+  );
+}
+
 const meaningFiles = new Map<string, Promise<Record<string, string[]>>>();
 
 /**
@@ -83,7 +104,7 @@ export async function meaningOf(word: string): Promise<string[] | undefined> {
   const letter = fileLetter(lower);
   let file = meaningFiles.get(letter);
   if (!file) {
-    file = fetch(`./words/${letter}.meanings.json`).then((r) => {
+    file = foregroundFetch(`./words/${letter}.meanings.json`).then((r) => {
       if (!r.ok) throw new Error(`words/${letter}.meanings.json: HTTP ${r.status}`);
       return r.json() as Promise<Record<string, string[]>>;
     });
@@ -110,7 +131,7 @@ export function fileLetter(lower: string): string {
 export function loadLetter(letter: string): Promise<LetterData> {
   let p = loaded.get(letter);
   if (!p) {
-    p = fetch(`./words/${letter}.json`)
+    p = foregroundFetch(`./words/${letter}.json`)
       .then((r) => {
         if (!r.ok) throw new Error(`words/${letter}.json: HTTP ${r.status}`);
         return r.json() as Promise<{
@@ -127,9 +148,10 @@ export function loadLetter(letter: string): Promise<LetterData> {
           m?: Record<string, string>;
           e?: string[];
           l?: Record<string, string>;
+          j?: number[];
         }>;
       })
-      .then(({ w, t, h = [], s = [], r = [], x = [], a = [], v = [], g = [], f = {}, m = {}, e = [], l = {} }) => {
+      .then(({ w, t, h = [], s = [], r = [], x = [], a = [], v = [], g = [], f = {}, m = {}, e = [], l = {}, j = [] }) => {
         const byLower = new Map<string, Entry>();
         const entries: Entry[] = new Array(w.length);
         for (let i = 0; i < w.length; i++) {
@@ -141,6 +163,7 @@ export function loadLetter(letter: string): Promise<LetterData> {
         for (const i of s) entries[i].inUse = true;
         for (const i of r) entries[i].rare = true;
         for (const i of x) entries[i].unlisted = true;
+        for (const i of j) entries[i].jargon = true;
         return {
           byLower,
           entries,
@@ -271,8 +294,28 @@ export async function linkingCount(head: string, element: string): Promise<numbe
   return 0;
 }
 
+/**
+ * Swiss spelling, and keyboards without ß: "strasse" means "straße". Returns
+ * the form with ß if the typed one is no word but that one is (or is an
+ * attested compound); otherwise the typed form. "masse" stays: it is a word.
+ */
+export async function withEszett(lower: string): Promise<string> {
+  if (!lower.includes('ss')) return lower;
+  const known = async (w: string) => !!(await find(w)) || (await isAttested(w));
+  if (await known(lower)) return lower;
+  const parts = lower.split('ss');
+  const gaps = parts.length - 1;
+  if (gaps > 3) return lower;
+  for (let mask = 1; mask < 1 << gaps; mask++) {
+    let word = parts[0];
+    for (let i = 0; i < gaps; i++) word += (mask & (1 << i) ? 'ß' : 'ss') + parts[i + 1];
+    if (await known(word)) return word;
+  }
+  return lower;
+}
+
 export async function lookup(input: string): Promise<Lookup> {
-  const lower = normalize(input);
+  const lower = await withEszett(normalize(input));
   if (!/^[a-zäöüß]+$/.test(lower)) return { status: 'unknown' };
   const entry = await find(lower);
   if (entry) return { status: 'word', entry };
@@ -352,13 +395,29 @@ function sample<T>(items: T[], n: number): T[] {
   return copy.slice(0, n);
 }
 
-/** Fetch all word files in the background so the service worker caches them for offline use. */
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Fetch all word files, then the meanings, in the background so the service
+ * worker caches them for offline use. It waits while a game loads a file,
+ * and a game's request stops a running download (taken up again later).
+ */
 export async function warmCache(): Promise<void> {
-  for (const letter of LETTERS) {
-    try {
-      await fetch(`./words/${letter}.json`, { priority: 'low' } as RequestInit);
-    } catch {
-      return; // offline: try again next launch
+  const files = [...[...LETTERS].map((l) => `${l}.json`), ...[...LETTERS].map((l) => `${l}.meanings.json`)];
+  for (const file of files) {
+    // Loaded by a game already: the service worker has it.
+    if (file.length === 6 && loaded.has(file[0])) continue;
+    for (;;) {
+      while (foreground > 0) await pause(500);
+      warming = new AbortController();
+      try {
+        const response = await fetch(`./words/${file}`, { priority: 'low', signal: warming.signal } as RequestInit);
+        await response.arrayBuffer(); // the whole file, so it is cached complete
+        break;
+      } catch {
+        if (!warming.signal.aborted) return; // offline: try again next launch
+      }
     }
   }
+  warming = null;
 }

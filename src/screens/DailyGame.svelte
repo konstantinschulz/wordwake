@@ -191,6 +191,10 @@
     min-height: 52px;
   }
 
+  .top > div {
+    min-width: 0;
+  }
+
   .close {
     flex: none;
     width: 40px;
@@ -271,6 +275,7 @@
   .actions {
     display: flex;
     align-items: center;
+    flex-wrap: wrap;
     gap: 16px;
   }
 

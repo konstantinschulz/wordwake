@@ -8,6 +8,7 @@
   import Badges from './screens/Badges.svelte';
   import DailyGame from './screens/DailyGame.svelte';
   import About from './screens/About.svelte';
+  import Privacy from './screens/Privacy.svelte';
   import { gains, wakefulness, type Gains } from './lib/progress';
   import { setSky, sky, skyLevel } from './lib/sky.svelte';
   import { applyTheme } from './lib/theme';
@@ -16,6 +17,7 @@
   import {
     best,
     blockedSet,
+    keepData,
     load,
     save,
     setBlockedWord,
@@ -36,14 +38,18 @@
     | { name: 'data' }
     | { name: 'badges' }
     | { name: 'daily' }
-    | { name: 'about'; from: 'home' | 'data' };
+    | { name: 'about'; from: 'home' | 'data' }
+    | { name: 'privacy'; from: 'home' | 'data' };
 
   let saved: SavedState = $state(load());
   let screen: Screen = $state({ name: 'home' });
 
+  // Saving failed (storage full or blocked): a notice on every screen until it works again.
+  let saveFailed = $state(false);
+
   function update(next: SavedState) {
     saved = next;
-    save(next);
+    saveFailed = !save(next);
   }
 
   function play(mode: ModeId) {
@@ -57,6 +63,7 @@
     const waking = updateReviews(saved.review, round, dayKey(new Date(round.date)));
     update({ ...saved, rounds: [...saved.rounds, round], review: waking.reviews });
     screen = { name: 'result', round, previousBest, gained: gains(before, saved), waking };
+    void keepData().catch(() => undefined);
   }
 
   // A new screen starts at the top, not where the last one was scrolled to.
@@ -118,6 +125,14 @@
   }
 </script>
 
+{#if saveFailed}
+  <p class="notice warn save-failed" role="alert" data-testid="save-failed">
+    Speichern hat gerade nicht geklappt – der Speicher ist voll oder gesperrt. Sichere deinen Verlauf, damit nichts verloren
+    geht.
+    {#if screen.name !== 'data'}<button class="link" onclick={() => (screen = { name: 'data' })}>Jetzt sichern</button>{/if}
+  </p>
+{/if}
+
 {#if screen.name === 'home'}
   <Home
     {saved}
@@ -125,6 +140,7 @@
     onData={() => (screen = { name: 'data' })}
     onBadges={() => (screen = { name: 'badges' })}
     onAbout={() => (screen = { name: 'about', from: 'home' })}
+    onPrivacy={() => (screen = { name: 'privacy', from: 'home' })}
     onDaily={() => {
       sky.boost = 0;
       screen = { name: 'daily' };
@@ -199,8 +215,18 @@
   />
 {:else if screen.name === 'about'}
   <About onBack={() => (screen = screen.name === 'about' && screen.from === 'data' ? { name: 'data' } : { name: 'home' })} />
+{:else if screen.name === 'privacy'}
+  <Privacy onBack={() => (screen = screen.name === 'privacy' && screen.from === 'data' ? { name: 'data' } : { name: 'home' })} />
 {:else if screen.name === 'badges'}
   <Badges {saved} onBack={home} />
 {:else}
-  <Data {saved} onChange={update} onSend={send} onBack={home} onAbout={() => (screen = { name: 'about', from: 'data' })} />
+  <Data {saved} onChange={update} onSend={send} onBack={home} onAbout={() => (screen = { name: 'about', from: 'data' })}
+    onPrivacy={() => (screen = { name: 'privacy', from: 'data' })}
+  />
 {/if}
+
+<style>
+  .save-failed {
+    margin: 0 0 14px;
+  }
+</style>

@@ -63,7 +63,7 @@
         {#each waking as item (`${item.mode}:${item.word}`)}
           <li>
             <strong>{item.word}</strong>
-            <span class="steps" aria-label="{item.step} von {REVIEW_DAYS.length} Wiedersehen geschafft">
+            <span class="steps" role="img" aria-label="{item.step} von {REVIEW_DAYS.length} Wiedersehen geschafft">
               {#each REVIEW_DAYS as _, i (i)}<span class="dot" class:done={i < item.step}></span>{/each}
             </span>
             <span class="muted">{MODES[item.mode].title} · {when(item.due)}</span>
@@ -117,16 +117,22 @@
 
   .levels li {
     display: grid;
-    grid-template-columns: 2.2rem 1fr auto;
+    grid-template-columns: 2.2rem minmax(0, 1fr) auto;
     align-items: center;
     gap: 10px;
     padding: 6px 10px;
     border-radius: 10px;
+    color: var(--mist);
+  }
+
+  /* Levels not reached yet: quieter text, the emoji greyed (it is decoration). */
+  .levels li:not(.reached) .emoji {
+    filter: grayscale(1);
     opacity: 0.45;
   }
 
   .levels li.reached {
-    opacity: 1;
+    color: var(--text);
   }
 
   .levels li.current {

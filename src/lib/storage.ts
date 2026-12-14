@@ -100,8 +100,38 @@ export function load(): SavedState {
   return empty();
 }
 
-export function save(state: SavedState): void {
-  localStorage.setItem(KEY, JSON.stringify(state));
+/**
+ * Saves the state. False if the browser refused: storage full, or blocked
+ * (some private modes). The app then asks for a backup instead of losing
+ * progress without a word.
+ */
+export function save(state: SavedState): boolean {
+  try {
+    localStorage.setItem(KEY, JSON.stringify(state));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** About what browsers allow one site in localStorage, in characters (5 MB). */
+export const STORAGE_LIMIT = 5_000_000;
+/** From this share of STORAGE_LIMIT on, the app suggests a backup. */
+export const STORAGE_WARN = 0.8;
+
+/** How much the state takes in storage, in characters (a round of 20 words: about 1.4 KB). */
+export const storedSize = (state: SavedState) => JSON.stringify(state).length;
+
+/**
+ * Asks the browser to keep the data even when space runs low. Only for the
+ * installed app: there it is granted or refused without asking, while Firefox
+ * in a tab would show a prompt.
+ */
+export async function keepData(): Promise<void> {
+  const installed =
+    matchMedia('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone === true;
+  if (!installed || !navigator.storage?.persist) return;
+  if (!(await navigator.storage.persisted())) await navigator.storage.persist();
 }
 
 /** Adds (`add`) or removes a word from the player's own word list. */

@@ -20,6 +20,8 @@ From every German noun entry in a pages-articles dump this reads:
   * the first one or two meanings of every German word, as short plain text
     (Quacksalber: "abwertend: jemand, der mit unzulänglichen Mitteln zu
     heilen versucht"), shown after a round for rare words,
+  * words of Greek or Latin origin (Herkunft names the language): with a
+    medical or scientific label, they are jargon (Anamnese, Hypophyse),
   * every German noun with its inflected forms, as spelled: the word list
     lacks many compounds (Rabattaktion, Sonntagsspaziergang). Old spellings
     (Fluß, Schiffahrt) have no noun section of their own and stay out, and
@@ -37,7 +39,7 @@ import unicodedata
 from pathlib import Path
 
 # Bump when the extraction below changes, to rebuild the cache.
-FORMAT = 18
+FORMAT = 19
 
 LINK = re.compile(r"\[\[([^\]|#]+)(?:\|[^\]]*)?\]\]")
 COMPOUND = re.compile(r"[Kk]ompositum|zusammengesetzt|Zusammensetzung")
@@ -198,6 +200,8 @@ GRAMMAR = re.compile(
     r"Plural|Pl\.|Singular|Sg\.|trans|refl|Dativ|Akkusativ|Genitiv|Hilfsverb|unpersönlich|Partizip|^zu\b|^auch\b|^meist\b|^kein",
     re.I,
 )
+# A Herkunft that names Greek or Latin: a learned word.
+CLASSICAL = re.compile(r"griechisch|lateinisch", re.I)
 # Meanings are cut after this many characters, at a word.
 MEANING_LIMIT = 100
 
@@ -266,6 +270,9 @@ def _read_entry(title: str, text: str, out: dict) -> None:
     meanings = _meanings(section)
     if meanings:
         out["meanings"][title] = meanings
+    origin = re.search(r"\{\{Herkunft\}\}\n((?::.*\n?)+)", section)
+    if origin and CLASSICAL.search(origin.group(1)):
+        out["classical"].append(title)
     subs = section.split("\n=== ")[1:]
     headers = [sub.split("\n", 1)[0] for sub in subs]
     # Only a name (Merkel, Mettmann), not also a word (Hausmann, Wagner).
@@ -323,7 +330,7 @@ def _read_entry(title: str, text: str, out: dict) -> None:
 def _extract(dump: Path) -> dict:
     out: dict = {
         "compounds": {}, "derived": {}, "loans": [], "rare": [], "names": [], "forms": {}, "formed": {},
-        "places": [], "verbs": [], "flat": [], "nouns": [], "proper": [], "converted": [], "meanings": {},
+        "places": [], "verbs": [], "flat": [], "nouns": [], "proper": [], "converted": [], "meanings": {}, "classical": [],
     }
     title, lines, in_text = "", [], False
     with bz2.open(dump, "rt", encoding="utf-8") as f:
@@ -347,7 +354,8 @@ def morphology(dump: Path) -> dict:
     "rare": [lemma], "names": [name], "forms": {form: lemma}, "formed": {word: base},
     "places": [place], "verbs": [verb], "flat": [noun without secondary stress],
     "nouns": [every noun and its forms, as spelled], "proper": [titles that are also names, as spelled],
-    "converted": [nominalised adjectives and verbs], "meanings": {title: [one or two meanings]}},
+    "converted": [nominalised adjectives and verbs], "meanings": {title: [one or two meanings]},
+    "classical": [titles of Greek or Latin origin]},
     all with lower-case keys
     except names, which keep their spelling."""
     cache = dump.with_name(f"{dump.name}.morphology-v{FORMAT}.json")

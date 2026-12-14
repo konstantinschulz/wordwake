@@ -8,6 +8,9 @@
   import { THEME_CHOICES } from '../lib/theme';
   import {
     exportFile,
+    STORAGE_LIMIT,
+    STORAGE_WARN,
+    storedSize,
     importFile,
     REPORT_REASONS,
     score,
@@ -23,8 +26,10 @@
     onBack: () => void;
     /** Opens "Was steckt dahinter?". */
     onAbout: () => void;
+    /** Opens Datenschutz (and Impressum). */
+    onPrivacy: () => void;
   }
-  let { saved, onChange, onSend, onBack, onAbout }: Props = $props();
+  let { saved, onChange, onSend, onBack, onAbout, onPrivacy }: Props = $props();
 
   const blockedWords = $derived(Object.values(saved.blockedWords ?? {}).sort((a, b) => a.localeCompare(b, 'de')));
   const reports = $derived(saved.reports ?? []);
@@ -113,6 +118,11 @@
     }
     fileInput.value = '';
   }
+  const size = $derived(storedSize(saved));
+  const formatSize = (chars: number) =>
+    chars >= 1_000_000
+      ? `${(chars / 1_000_000).toLocaleString('de-DE', { maximumFractionDigits: 1 })} MB`
+      : `${Math.max(1, Math.round(chars / 1000))} KB`;
 </script>
 
 <main>
@@ -178,6 +188,12 @@
     <p class="muted">
       Dein Verlauf liegt nur auf diesem Gerät. iOS kann ihn bei Speichermangel löschen. Eine Sicherung ab und zu schützt davor
       und nimmt den Verlauf auf ein anderes Gerät mit.
+    </p>
+    <p class="muted small" data-testid="storage-size">
+      Belegt: {formatSize(size)} von etwa {formatSize(STORAGE_LIMIT)}.
+      {#if size > STORAGE_LIMIT * STORAGE_WARN}
+        <span class="notice warn">Der Speicher wird knapp. Bitte sichere deinen Verlauf.</span>
+      {/if}
     </p>
     <div class="row">
       <button class="btn ghost" onclick={backup} disabled={saved.rounds.length === 0}>Sichern</button>
@@ -282,6 +298,7 @@
   <section class="about muted">
     <h2>Über Wordwake</h2>
     <p><button class="link" onclick={onAbout}>Was steckt dahinter? Forschung und Grenzen ›</button></p>
+    <p><button class="link" onclick={onPrivacy}>Datenschutz &amp; Impressum ›</button></p>
     <p>
       Punkte: alltägliche Wörter 1, geläufige 2, seltene 3. Zusammengesetzte Wörter, die das Wörterbuch nicht kennt,
       zählen 2, selbst bestätigte Wörter 1. Bei der Zungenspitze gibt es mehr Punkte, je weniger Buchstaben zu sehen
@@ -357,7 +374,7 @@
 
   .history li {
     display: grid;
-    grid-template-columns: 7em 1fr auto;
+    grid-template-columns: 7em minmax(0, 1fr) auto;
     gap: 10px;
     padding: 10px 0;
     border-bottom: 1px solid var(--line);

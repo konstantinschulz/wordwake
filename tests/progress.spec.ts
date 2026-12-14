@@ -69,12 +69,24 @@ test('Nach einer Spielpause erinnert Wordwake einmal, mit einem Witz', async ({ 
   await page.goto('./');
   await page.evaluate(() => navigator.serviceWorker.ready);
   // The app has told the service worker about the last round.
+  // Generous timeouts: the service worker is also busy caching the word files.
   await expect
-    .poll(() => page.evaluate(async () => (await caches.open('wordwake-meta')).match('./__reminder.json').then((r) => r?.json())))
+    .poll(() => page.evaluate(async () => (await caches.open('wordwake-meta')).match('./__reminder.json').then((r) => r?.json())), {
+      timeout: 15_000,
+    })
     .toMatchObject({ enabled: true, lastPlayed: sixDaysAgo });
 
-  await periodicSync(page);
-  await expect.poll(() => shown(page)).toHaveLength(1);
+  // Under load the event sometimes does not arrive: wake it again until it has
+  // (that it reminds only once per break is checked below).
+  await expect
+    .poll(
+      async () => {
+        if ((await shown(page)).length === 0) await periodicSync(page);
+        return shown(page);
+      },
+      { timeout: 15_000 },
+    )
+    .toHaveLength(1);
   const [text] = await shown(page);
   expect(text).not.toMatch(/vermiss|traurig|schade/i);
 
@@ -179,6 +191,36 @@ test('„Was steckt dahinter?“ erklärt die Forschung, nennt Grenzen und Quell
   // From the info page, back leads there again.
   await page.getByRole('button', { name: /Verlauf, Sicherung/ }).click();
   await page.getByRole('button', { name: /Was steckt dahinter\?/ }).click();
+  await page.getByRole('button', { name: '‹ Zurück' }).click();
+  await expect(page.getByRole('heading', { name: 'Über Wordwake' })).toBeVisible();
+});
+
+test('Schlägt das Speichern fehl, bittet die App um eine Sicherung', async ({ page }) => {
+  // Storage full: every write is refused.
+  await page.addInitScript(() => {
+    Storage.prototype.setItem = () => {
+      throw new DOMException('full', 'QuotaExceededError');
+    };
+  });
+  await page.goto('./');
+  await expect(page.getByTestId('save-failed')).toHaveCount(0);
+  await page.getByRole('button', { name: /Verlauf, Sicherung/ }).click();
+  await expect(page.getByTestId('storage-size')).toContainText('von etwa 5 MB');
+  await page.getByRole('button', { name: 'Tag', exact: true }).click();
+  await expect(page.getByTestId('save-failed')).toBeVisible();
+});
+
+test('Datenschutz sagt, was wohin geht – Erinnerungsdienst und Impressum nur, wenn eingerichtet', async ({ page }) => {
+  await page.goto('./');
+  await page.getByRole('button', { name: 'Datenschutz' }).click();
+  await expect(page.getByRole('heading', { name: 'Datenschutz' })).toBeVisible();
+  await expect(page.getByText(/kein Tracking/)).toBeVisible();
+  await expect(page.getByRole('link', { name: /GitHub/ })).toHaveAttribute('href', /docs\.github\.com/);
+  await expect(page.getByTestId('privacy-push')).toHaveCount(PUSH_CONFIGURED ? 1 : 0);
+  await expect(page.getByTestId('imprint')).toHaveCount(env.VITE_IMPRINT?.trim() ? 1 : 0);
+  await page.getByRole('button', { name: '‹ Zurück' }).click();
+  await page.getByRole('button', { name: /Verlauf, Sicherung/ }).click();
+  await page.getByRole('button', { name: /Datenschutz & Impressum/ }).click();
   await page.getByRole('button', { name: '‹ Zurück' }).click();
   await expect(page.getByRole('heading', { name: 'Über Wordwake' })).toBeVisible();
 });

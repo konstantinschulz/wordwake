@@ -12,6 +12,7 @@ import {
   loadLetter,
   normalize,
   splitCompound,
+  withEszett,
   startsCompounds,
   structure,
   suggestible,
@@ -19,6 +20,7 @@ import {
   type Tier,
 } from './dictionary';
 import { COMPOUND_POINTS, LETTER_POOL, MANUAL_POINTS, TIER_POINTS, type Source } from './modes';
+import { CHAIN_STARTS } from './chain-starts';
 import { KIDS_STARTS, ROLE_SHARE, ROLE_WORDS, THEMES, type ThemeId, type ThemeWord } from './themes';
 
 function randomItem<T>(items: readonly T[]): T {
@@ -86,6 +88,7 @@ function tongueCandidates(letter: string): Promise<Entry[]> {
         (e) =>
           (e.tier === 2 || e.tier === 3) &&
           !e.hidden &&
+          !e.jargon &&
           e.word.length >= 5 &&
           e.word.length <= 12 &&
           isBaseForm(e.word, byLower) &&
@@ -161,6 +164,9 @@ export async function reviewPuzzle(word: string, hint?: string): Promise<TongueP
   return { ...puzzleFor({ ...answer, word }, hint), review: true };
 }
 
+/** The answer, also as written in Switzerland: "strasse" for "straße" (a letter longer). */
+const sameWord = (guess: string, answer: string) => guess === answer || guess === answer.replaceAll('ß', 'ss');
+
 export type DailyGuess = 'solved' | 'wrong' | 'length' | 'letters' | 'unknown' | 'again';
 
 /**
@@ -174,9 +180,9 @@ export async function checkDailyGuess(
   shown: number[],
   guesses: string[],
 ): Promise<DailyGuess> {
-  const guess = normalize(input);
+  const guess = await withEszett(normalize(input));
   const word = answer.toLowerCase();
-  if (guess === word) return 'solved';
+  if (sameWord(guess, word)) return 'solved';
   if ([...guess].length !== [...word].length) return 'length';
   if (shown.some((i) => guess[i] !== word[i])) return 'letters';
   if (guesses.some((g) => normalize(g) === guess)) return 'again';
@@ -195,9 +201,9 @@ export async function checkTongueGuess(
   puzzle: TonguePuzzle,
   revealed: number,
 ): Promise<Entry | null> {
-  const guess = normalize(input);
+  const guess = await withEszett(normalize(input));
   const answer = puzzle.answer.word.toLowerCase();
-  if (guess === answer) return puzzle.answer;
+  if (sameWord(guess, answer)) return puzzle.answer;
   if (guess.length !== answer.length) return null;
   const shown = puzzle.order.slice(0, revealed);
   if (shown.some((i) => guess[i] !== answer[i])) return null;
@@ -230,7 +236,7 @@ function countContinuations(entries: Entry[], prefix: string, limit: number): nu
  * Good chain starts of one letter: everyday simple nouns (not compounds
  * themselves) that many dictionary words begin with, e.g. "Hand", "Wasser".
  */
-function chainCandidates(letter: string): Promise<string[]> {
+export function chainCandidates(letter: string): Promise<string[]> {
   let p = chainCache.get(letter);
   if (!p) {
     p = loadLetter(letter).then(async ({ entries, byLower }) => {
@@ -250,6 +256,18 @@ function chainCandidates(letter: string): Promise<string[]> {
 }
 
 export async function newChainStart(exclude: Set<string>): Promise<string> {
+  // From the precomputed list, checked to continue well (chain-starts.test.ts):
+  // a letter, then a word of it. Computing and checking candidates here would
+  // load half the word files before the first chain.
+  for (let attempt = 0; attempt < 20; attempt++) {
+    const words = (CHAIN_STARTS[randomItem([...LETTER_POOL])] ?? []).filter((w) => !exclude.has(w.toLowerCase()));
+    if (words.length === 0) continue;
+    const word = randomItem(words);
+    // The file the first typed words are checked against: loaded before the clock runs.
+    await loadLetter(fileLetter(word.toLowerCase()));
+    return word;
+  }
+  // All used up in this session (or blocked): compute more.
   for (let attempt = 0; attempt < 40; attempt++) {
     const list = (await chainCandidates(randomItem([...LETTER_POOL]))).filter((w) => !exclude.has(w.toLowerCase()));
     if (list.length === 0) continue;
@@ -274,6 +292,7 @@ export async function newKidsStart(exclude: Set<string>): Promise<string> {
  * (Sonnen|hund, Ball|auto): inventing words is part of learning language.
  */
 export async function checkKidsStep(input: string, link: string, ownWords: Record<string, string> = {}): Promise<ChainStep> {
+  input = await withEszett(normalize(input));
   const step = await checkChainStep(input, link, ownWords);
   if (step.ok || step.reason !== 'unknown') return step;
   const lower = normalize(input);
@@ -508,6 +527,7 @@ export async function checkChainStep(
   /** Words the player confirmed earlier (normalized form -> spelling). */
   ownWords: Record<string, string> = {},
 ): Promise<ChainStep> {
+  input = await withEszett(normalize(input));
   let step = await checkStep(input, link, ownWords);
   // After a feminine form, compounds start with the base form: Anwältin ->
   // Anwaltskanzlei, Lehrerin -> Lehrerzimmer.

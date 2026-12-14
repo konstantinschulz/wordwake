@@ -12,6 +12,7 @@ import {
   newKidsStart,
   newThemePuzzle,
   newTonguePuzzle,
+  checkDailyGuess,
 } from './puzzles';
 import { inventedPraise, kidsLevel, KIDS_LEVELS } from './rewards';
 import { KIDS_STARTS, ROLE_WORDS, THEMES } from './themes';
@@ -532,3 +533,21 @@ describe('Wortkette für Kinder', () => {
   });
 });
 
+
+describe('ss statt ß (Schweiz, Tastaturen ohne ß)', () => {
+  it('nimmt „ss“, wo nur die Form mit ß ein Wort ist', async () => {
+    expect(await lookup('Strasse')).toMatchObject({ status: 'word' });
+    expect(await lookup('Fussballspiel')).toMatchObject({ status: 'word' });
+    expect(await lookup('Grossstadtdschungel')).toMatchObject({ status: 'word', entry: { word: 'Großstadtdschungel' } });
+    // Masse is a word of its own, not Maße.
+    expect(await lookup('Masse')).toMatchObject({ status: 'word', entry: { word: 'Masse' } });
+  });
+
+  it('gilt in der Wortkette, der Zungenspitze und im Tagesrätsel', async () => {
+    expect(await checkChainStep('Fussball', 'Fuß')).toMatchObject({ ok: true, word: 'Fußball', next: 'Ball' });
+    expect(await checkKidsStep('Fussball', 'Fuß')).toMatchObject({ ok: true, word: 'Fußball' });
+    const strasse = { answer: { word: 'Straße', tier: 1 as const }, order: [0, 1, 2, 3, 4, 5] };
+    expect((await checkTongueGuess('Strasse', strasse, 1))?.word).toBe('Straße');
+    expect(await checkDailyGuess('Strasse', 'Straße', [0], [])).toBe('solved');
+  });
+});

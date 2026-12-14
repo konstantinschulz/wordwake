@@ -28,6 +28,8 @@ jobs:
       # Without these two variables the app offers only reminders that need no server.
       VITE_PUSH_URL: ${{ vars.PUSH_URL }}
       VITE_VAPID_PUBLIC_KEY: ${{ vars.VAPID_PUBLIC_KEY }}
+      # Impressum: name, address and contact, several lines (Privacy.svelte).
+      VITE_IMPRINT: ${{ vars.IMPRINT }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
