@@ -8,7 +8,8 @@
   import { feedback as say, RoundClock, type Feedback } from '../lib/clock.svelte';
   import { normalize } from '../lib/dictionary';
   import { MODES, TIER_LABEL, type FoundWord } from '../lib/modes';
-  import { checkChainStep, isDeadEnd, newChainStart, type ChainRejection } from '../lib/puzzles';
+  import { checkChainStep, checkKidsStep, isDeadEnd, newChainStart, newKidsStart, type ChainRejection } from '../lib/puzzles';
+  import { kidsLevel } from '../lib/rewards';
   import type { Round } from '../lib/storage';
 
   interface Props {
@@ -19,11 +20,17 @@
     blocked: Set<string>;
     onFinish: (round: Round) => void;
     onCancel: () => void;
+    /**
+     * Played with children of 4 to 6: no time limit, big letters, simple
+     * start words, and made-up words count (Sonnen|hund).
+     */
+    kids?: boolean;
   }
-  let { seconds, ownWords, blocked, onFinish, onCancel }: Props = $props();
+  let { seconds, ownWords, blocked, onFinish, onCancel, kids = false }: Props = $props();
 
-  const mode = MODES.chain;
-  const clock = untrack(() => new RoundClock(seconds, () => void end()));
+  const mode = untrack(() => (kids ? MODES.kids : MODES.chain));
+  // With children, the round lasts until it is ended: a day is long enough.
+  const clock = untrack(() => new RoundClock(kids ? 24 * 3600 : seconds, () => void end()));
 
   type Link =
     | { kind: 'start'; word: string }
@@ -61,7 +68,8 @@
     deadEnd = false;
     // "?start=Feuer" fixes the first start word: for tests, and to replay a reported chain.
     const fixed = links.length === 0 ? new URLSearchParams(location.search).get('start')?.trim() : undefined;
-    const word = fixed || (await newChainStart(new Set([...used, ...blocked])));
+    const exclude = new Set([...used, ...blocked]);
+    const word = fixed || (await (kids ? newKidsStart(exclude) : newChainStart(exclude)));
     used.add(word.toLowerCase());
     links = [...links, { kind: 'start', word }];
     link = word;
@@ -119,7 +127,7 @@
       feedback = say('warn', `„${text}“ hast du gesperrt – es zählt nicht`);
       return;
     }
-    const result = await checkChainStep(text, link, ownWords);
+    const result = await (kids ? checkKidsStep : checkChainStep)(text, link, ownWords);
     if (!result.ok) {
       if (result.reason === 'unknown' && !unknown.some((u) => normalize(u) === key)) unknown.push(text);
       feedback = say(result.reason === 'unknown' ? 'info' : 'warn', rejection(result.reason, text, link));
@@ -142,8 +150,13 @@
       ? TIER_LABEL[result.tier]
       : result.source === 'manual'
         ? 'dein Wort'
-        : 'zusammengesetzt';
+        : result.source === 'invented'
+          ? 'ausgedacht – schön!'
+          : 'zusammengesetzt';
     feedback = say('good', `+${result.points} ${result.word} · ${label} · weiter mit ${result.next}`);
+    // With children: the animal grows, and every new one is cheered.
+    const level = kidsLevel(found.length);
+    if (kids && level.from === found.length) feedback = say('good', `${level.emoji} ${level.cheer}`);
     void checkDeadEnd(result.next, `+${result.points} ${result.word}`);
   }
 
@@ -166,9 +179,9 @@
     onFinish({
       id: crypto.randomUUID?.() ?? String(Date.now()),
       date: new Date().toISOString(),
-      mode: 'chain',
+      mode: kids ? 'kids' : 'chain',
       prompt: start?.kind === 'start' ? start.word : '',
-      seconds,
+      seconds: kids ? 0 : seconds,
       words: found,
       rejected: unknown,
       ...(link ? { open: link } : {}),
@@ -179,12 +192,17 @@
 <GameShell
   {clock}
   title={mode.title}
-  tagline="{mode.tagline}. Es zählen nur Substantive, also Haustür, aber nicht haushoch. Formen wie Sprache → Sprach|test oder Buch → Bücher|regal sind erlaubt. Kommst du nicht weiter, hol dir einen neuen Anfang"
+  tagline={kids
+    ? 'Lies das Wort vor, das Kind sagt ein neues, das damit anfängt: Sonne → Sonnenblume → Blumentopf. Du tippst es ein. Ausgedachte Wörter wie Sonnenhund zählen auch. Es gibt keine Zeit – beende die Runde, wann ihr wollt'
+    : `${mode.tagline}. Es zählen nur Substantive, also Haustür, aber nicht haushoch. Formen wie Sprache → Sprach|test oder Buch → Bücher|regal sind erlaubt. Kommst du nicht weiter, hol dir einen neuen Anfang`}
   {score}
   {feedback}
   placeholder={link ? `${link}…` : 'Nächstes Wort'}
   onSubmit={submit}
   waiting={!link}
+  prompt={kids ? kidsLevel(found.length).emoji : ''}
+  untimed={kids}
+  large={kids}
   {onCancel}
 >
   {#snippet hint()}
@@ -218,7 +236,7 @@
       {:else if l.kind === 'back'}
         <li class="back pop">{l.word}</li>
       {:else}
-        <li class="chip pop tier-{l.found.tier ?? 2}" class:compound={l.found.source === 'compound'}>
+        <li class="chip pop tier-{l.found.tier ?? 2}" class:compound={l.found.source === 'compound'} class:invented={l.found.source === 'invented'}>
           {l.found.word}<small>+{l.found.points}</small>
         </li>
       {/if}

@@ -96,8 +96,11 @@
       />
     {:else if screen.mode === 'tongue'}
       <TongueGame seconds={saved.settings.seconds} {blocked} onFinish={finish} onCancel={home} />
+    {:else if screen.mode === 'equality' || screen.mode === 'kita'}
+      <TongueGame theme={screen.mode} seconds={saved.settings.seconds} {blocked} onFinish={finish} onCancel={home} />
     {:else}
       <ChainGame
+        kids={screen.mode === 'kids'}
         seconds={saved.settings.seconds}
         ownWords={saved.ownWords ?? {}}
         {blocked}

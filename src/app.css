@@ -189,6 +189,15 @@ button:disabled {
   color: var(--ok);
 }
 
+/* Made up by a child in the chain with children: welcome, and visibly so. */
+.chip.invented {
+  border-style: dotted;
+}
+
+.chip.invented small {
+  color: var(--sun);
+}
+
 .chip.missed {
   border-style: dashed;
   color: var(--mist);

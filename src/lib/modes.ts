@@ -1,6 +1,6 @@
 import { fileLetter, normalize, type Lookup, type Tier } from './dictionary';
 
-export type ModeId = 'letter' | 'prefix' | 'tongue' | 'chain';
+export type ModeId = 'letter' | 'prefix' | 'tongue' | 'chain' | 'equality' | 'kita' | 'kids';
 export type SearchModeId = 'letter' | 'prefix';
 
 /** What every game mode shows on the start screen, in results and in the history. */
@@ -12,7 +12,18 @@ export interface ModeInfo {
   glyph: string;
   /** How a round's prompt is shown (may be empty). */
   display(prompt: string): string;
+  /** Where the mode is listed on the start screen. */
+  group: ModeGroup;
 }
+
+/** Sections of the start screen. */
+export type ModeGroup = 'play' | 'theme' | 'together';
+
+export const GROUP_TITLES: Record<ModeGroup, string> = {
+  play: 'Spiele',
+  theme: 'Themenrätsel',
+  together: 'Gemeinsam mit Kindern',
+};
 
 /** The two "find as many words as you can" modes. */
 export interface SearchMode extends ModeInfo {
@@ -44,6 +55,7 @@ export const SEARCH_MODES: Record<SearchModeId, SearchMode> = {
     title: 'Anfangsbuchstabe',
     tagline: 'So viele Wörter mit einem Buchstaben wie möglich',
     glyph: 'A',
+    group: 'play',
     newPrompt: (previous) => pick([...LETTER_POOL], previous),
     display: (prompt) => prompt.toUpperCase(),
     fits: (input, prompt) => fileLetter(normalize(input)) === prompt,
@@ -53,6 +65,7 @@ export const SEARCH_MODES: Record<SearchModeId, SearchMode> = {
     title: 'Wortanfang',
     tagline: 'Wörter, die mit einer Silbe beginnen',
     glyph: 'Sch',
+    group: 'play',
     newPrompt: (previous) => pick(PREFIX_POOL, previous),
     display: (prompt) => prompt[0].toUpperCase() + prompt.slice(1) + '…',
     fits: (input, prompt) => {
@@ -70,6 +83,7 @@ export const MODES: Record<ModeId, ModeInfo> = {
     tagline: 'Ein Wort taucht Buchstabe für Buchstabe auf. Wer es früh errät, bekommt mehr Punkte',
     glyph: 'Z_n',
     display: () => '',
+    group: 'play',
   },
   chain: {
     id: 'chain',
@@ -77,13 +91,45 @@ export const MODES: Record<ModeId, ModeInfo> = {
     tagline: 'Haustür → Türklinke → Klinkenputzer: Jedes Substantiv beginnt mit dem Ende des letzten',
     glyph: '→',
     display: (prompt) => (prompt ? `ab ${prompt}` : ''),
+    group: 'play',
+  },
+  equality: {
+    id: 'equality',
+    title: 'Gleichstellung',
+    tagline: 'Von Frauenwahlrecht bis Lohnlücke: Begriffe erraten, Buchstabe für Buchstabe und mit Umschreibung',
+    glyph: '⚖',
+    display: () => '',
+    group: 'theme',
+  },
+  kita: {
+    id: 'kita',
+    title: 'Kita & Kindheit',
+    tagline: 'Von Eingewöhnung bis Partizipation: Fachbegriffe der frühen Kindheit erraten',
+    glyph: 'ABC',
+    display: () => '',
+    group: 'theme',
+  },
+  kids: {
+    id: 'kids',
+    title: 'Wortkette für Kinder',
+    tagline: 'Für Kinder von 4 bis 6: Du liest vor, das Kind sagt das nächste Wort. Ohne Zeit, ausgedachte Wörter sind willkommen',
+    glyph: '☺',
+    display: (prompt) => (prompt ? `ab ${prompt}` : ''),
+    group: 'together',
   },
 };
 
 export const isSearchMode = (id: ModeId): id is SearchModeId => id === 'letter' || id === 'prefix';
+/** Modes played as Zungenspitze: a word appears letter by letter. */
+export const isTongueMode = (id: ModeId) => id === 'tongue' || id === 'equality' || id === 'kita';
+/** Modes played as Wortkette. */
+export const isChainMode = (id: ModeId) => id === 'chain' || id === 'kids';
 
-/** Where a counted word came from: the dictionary, compound splitting or the player's own say-so. */
-export type Source = 'word' | 'compound' | 'manual';
+/**
+ * Where a counted word came from: the dictionary, compound splitting, the
+ * player's own say-so, or a child's invention in the chain with children.
+ */
+export type Source = 'word' | 'compound' | 'manual' | 'invented';
 
 export interface FoundWord {
   word: string;

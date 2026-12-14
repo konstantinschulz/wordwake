@@ -28,7 +28,7 @@
     reportMessage = {
       opened: 'Danke! Bitte schick das Formular noch ab.',
       shared: 'Danke fürs Melden!',
-      copied: 'Text kopiert – schick ihn an die Entwickler.',
+      copied: 'Text kopiert – schick ihn uns per Mail oder Messenger.',
       cancelled: '',
       failed: 'Das hat nicht geklappt.',
     }[result];

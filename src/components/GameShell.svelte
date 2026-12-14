@@ -37,6 +37,10 @@
     playActions?: Snippet;
     /** Body while playing (may end up under the keyboard). */
     children: Snippet;
+    /** No time limit (playing with children): time and time bar are hidden. */
+    untimed?: boolean;
+    /** Bigger text, to read out to children. */
+    large?: boolean;
   }
   let {
     clock,
@@ -54,6 +58,8 @@
     readyActions,
     playActions,
     children,
+    untimed = false,
+    large = false,
   }: Props = $props();
 
   let value = $state('');
@@ -120,26 +126,32 @@
   onDestroy(() => clock.dispose());
 </script>
 
-<main class:urgent={clock.urgent}>
+<main class:urgent={clock.urgent && !untimed} class:large>
   <div class="status">
     <button class="close" aria-label="Runde abbrechen" onclick={onCancel}>✕</button>
     <div class="prompt" class:long={prompt.length > 2} data-testid="prompt">{prompt}</div>
-    <div class="time" data-testid="time" aria-label="{clock.secondsLeft} Sekunden übrig">
-      <strong>{clock.secondsLeft}</strong> s
-    </div>
+    {#if !untimed}
+      <div class="time" data-testid="time" aria-label="{clock.secondsLeft} Sekunden übrig">
+        <strong>{clock.secondsLeft}</strong> s
+      </div>
+    {:else}
+      <span></span>
+    {/if}
     <div class="score" data-testid="score" aria-live="polite"><strong>{score}</strong> Pkt.</div>
   </div>
 
-  <div
-    class="bar"
-    role="progressbar"
-    aria-label="Verbleibende Zeit"
-    aria-valuemin="0"
-    aria-valuemax={clock.total / 1000}
-    aria-valuenow={clock.secondsLeft}
-  >
-    <div style:transform="scaleX({clock.fraction})"></div>
-  </div>
+  {#if !untimed}
+    <div
+      class="bar"
+      role="progressbar"
+      aria-label="Verbleibende Zeit"
+      aria-valuemin="0"
+      aria-valuemax={clock.total / 1000}
+      aria-valuenow={clock.secondsLeft}
+    >
+      <div style:transform="scaleX({clock.fraction})"></div>
+    </div>
+  {/if}
 
   {#if hint && (clock.phase !== 'ready' || pending)}
     <div class="hint" data-testid="hint">{@render hint()}</div>
@@ -290,6 +302,15 @@
 
   .hint {
     flex: none;
+  }
+
+  /* Read out to children: the link and the chain in big letters. */
+  .large :global(.next strong) {
+    font-size: 3rem;
+  }
+
+  .large .body {
+    font-size: 1.25rem;
   }
 
   /* One fixed-height line, so new feedback never moves the input. */

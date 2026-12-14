@@ -6,7 +6,7 @@ import { expect, test } from '@playwright/test';
 
 test('Wortkette zeigt am Ende Fortsetzungen für das letzte Glied', async ({ page }) => {
   await page.goto('./');
-  await page.getByRole('button', { name: /Wortkette/ }).click();
+  await page.getByRole('button', { name: /^Wortkette(?! für)/ }).click();
   await page.getByRole('button', { name: 'Los geht’s' }).click();
 
   // Wait for the start word, then give up straight away. A random start word may need
@@ -30,7 +30,7 @@ test('Wortkette zeigt am Ende Fortsetzungen für das letzte Glied', async ({ pag
 
 test('Wörter lassen sich nach der Runde sperren und melden', async ({ page }) => {
   await page.goto('./?start=Haus');
-  await page.getByRole('button', { name: /Wortkette/ }).click();
+  await page.getByRole('button', { name: /^Wortkette(?! für)/ }).click();
   await page.getByRole('button', { name: 'Los geht’s' }).click();
   await expect(page.getByTestId('hint').locator('strong')).toHaveText('Haus…');
   await page.getByRole('button', { name: 'Runde beenden' }).click();
@@ -59,7 +59,7 @@ test('Wörter lassen sich nach der Runde sperren und melden', async ({ page }) =
 
 test('Wortkette bietet in einer Sackgasse den Weg zurück an', async ({ page }) => {
   await page.goto('./?start=Feuer');
-  await page.getByRole('button', { name: /Wortkette/ }).click();
+  await page.getByRole('button', { name: /^Wortkette(?! für)/ }).click();
   await page.getByRole('button', { name: 'Los geht’s' }).click();
   const link = page.getByTestId('hint').locator('strong');
   await expect(link).toHaveText('Feuer…');

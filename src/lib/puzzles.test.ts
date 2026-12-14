@@ -1,7 +1,19 @@
 import { readFile } from 'node:fs/promises';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { find, loadLetter, lookup, structure, suggestions } from './dictionary';
-import { chainSuggestions, checkChainStep, checkTongueGuess, continuesWell, newChainStart, newTonguePuzzle } from './puzzles';
+import {
+  chainSuggestions,
+  checkChainStep,
+  checkKidsStep,
+  checkTongueGuess,
+  continuesWell,
+  newChainStart,
+  newKidsStart,
+  newThemePuzzle,
+  newTonguePuzzle,
+} from './puzzles';
+import { inventedPraise, kidsLevel, KIDS_LEVELS } from './rewards';
+import { KIDS_STARTS, ROLE_WORDS, THEMES } from './themes';
 
 beforeAll(() => {
   // The app fetches ./words/<letter>.json; here they come straight from disk.
@@ -190,10 +202,10 @@ describe('Wortkette', () => {
     // Both count when typed.
     expect(await checkChainStep('Staatsanwältin', 'Staat')).toMatchObject({ ok: true, next: 'Anwältin' });
     expect(await checkChainStep('Staatsanwalt', 'Staat')).toMatchObject({ ok: true, next: 'Anwalt' });
-    // One suggestion with both forms.
+    // One suggestion with both forms, the feminine one first.
     const list = await chainSuggestions('Staat', new Set(), 12);
-    expect(list.map((e) => e.word)).not.toContain('Staatsanwältin');
-    expect(list.find((e) => e.word === 'Staatsanwalt')?.variants).toEqual(['Staatsanwältin']);
+    expect(list.map((e) => e.word)).not.toContain('Staatsanwalt');
+    expect(list.find((e) => e.word === 'Staatsanwältin')?.variants).toEqual(['Staatsanwalt']);
     // Either form in the chain already: neither is suggested.
     for (const used of ['staatsanwalt', 'staatsanwältin']) {
       const words = (await chainSuggestions('Staat', new Set([used]), 12)).flatMap((e) => [e.word, ...(e.variants ?? [])]);
@@ -376,3 +388,96 @@ describe('Sackgassen', () => {
     expect(await isDeadEnd('Putzer', used)).toBe(true);
   });
 });
+
+describe('Themenrätsel', () => {
+  it('verrät den Begriff nicht in seiner Umschreibung', () => {
+    for (const [theme, words] of Object.entries(THEMES)) {
+      expect(new Set(words.map((w) => w.word)).size, theme).toBe(words.length);
+      for (const { word, hint } of words) {
+        expect(word, theme).toMatch(/^[A-ZÄÖÜ][a-zäöüß]+$/);
+        // Not the word, nor its first part (Frauen|wahlrecht, Kinder|schutz).
+        expect(hint.toLowerCase(), word).not.toContain(word.toLowerCase().slice(0, Math.max(5, word.length - 4)));
+      }
+    }
+  });
+
+  it('stellt Begriffe aus dem Thema, mit Umschreibung, und nimmt sie als Lösung an', async () => {
+    for (const theme of ['equality', 'kita'] as const) {
+      const words = new Map(THEMES[theme].map((w) => [w.word, w.hint]));
+      const seen = new Set<string>();
+      for (let i = 0; i < 10; i++) {
+        const puzzle = await newThemePuzzle(theme, seen);
+        expect(words.get(puzzle.answer.word), puzzle.answer.word).toBe(puzzle.hint);
+        expect(seen.has(puzzle.answer.word.toLowerCase())).toBe(false);
+        seen.add(puzzle.answer.word.toLowerCase());
+        expect(await checkTongueGuess(puzzle.answer.word.toLowerCase(), puzzle, 1)).toMatchObject({
+          word: puzzle.answer.word,
+        });
+      }
+    }
+  });
+});
+
+describe('Rollen gegen das Klischee', () => {
+  it('stehen alle als Substantiv im Wörterbuch', async () => {
+    for (const word of ROLE_WORDS) {
+      expect((await find(word.toLowerCase()))?.word, word).toBe(word);
+    }
+  });
+
+  it('kommen als Rätselwort vor', async () => {
+    const random = vi.spyOn(Math, 'random').mockReturnValue(0.01);
+    try {
+      const puzzle = await newTonguePuzzle(new Set());
+      expect(ROLE_WORDS).toContain(puzzle.answer.word);
+    } finally {
+      random.mockRestore();
+    }
+  });
+});
+
+describe('Wortkette für Kinder', () => {
+  it('beginnt mit einem Wort aus der Kinderwelt, das sich gut fortsetzen lässt', async () => {
+    const start = await newKidsStart(new Set());
+    expect(KIDS_STARTS).toContain(start);
+    let good = 0;
+    for (const word of KIDS_STARTS) if (await continuesWell(word)) good++;
+    expect(good).toBeGreaterThanOrEqual(KIDS_STARTS.length - 3);
+  });
+
+  it('belohnt jede Runde, auch eine ohne Wörter', () => {
+    expect(kidsLevel(0).emoji).toBe('🌱');
+    expect(kidsLevel(1).emoji).toBe('🐣');
+    expect(kidsLevel(9).emoji).toBe('🦊');
+    expect(kidsLevel(100).emoji).toBe('🦄');
+    // Every level is reached at some point, and has something kind to say.
+    for (const [i, level] of KIDS_LEVELS.entries()) {
+      expect(kidsLevel(level.from)).toBe(level);
+      if (i > 0) expect(level.from).toBeGreaterThan(KIDS_LEVELS[i - 1].from);
+      expect(level.praise.length).toBeGreaterThan(20);
+    }
+    expect(inventedPraise(0)).toBeNull();
+    expect(inventedPraise(3)).toContain('3 Wörter');
+  });
+
+  it('zählt echte und ausgedachte Wörter', async () => {
+    expect(await checkKidsStep('Sonnenblume', 'Sonne')).toMatchObject({ ok: true, source: 'word', next: 'Blume' });
+    expect(await checkKidsStep('Sonnenpinguin', 'Sonne')).toMatchObject({
+      ok: true,
+      word: 'Sonnenpinguin',
+      source: 'invented',
+      next: 'Pinguin',
+      points: 1,
+    });
+    expect(await checkKidsStep('ballgiraffen', 'Ball')).toMatchObject({
+      ok: true,
+      word: 'Ballgiraffen',
+      source: 'invented',
+      next: 'Giraffe',
+    });
+    // Not just any letters after the link, and not with another start.
+    expect(await checkKidsStep('Sonnenxyz', 'Sonne')).toMatchObject({ ok: false });
+    expect(await checkKidsStep('Mondhund', 'Sonne')).toMatchObject({ ok: false, reason: 'start' });
+  });
+});
+

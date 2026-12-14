@@ -11,7 +11,7 @@ test('Die Zeit läuft erst, wenn das erste Wort der Wortkette zu sehen ist', asy
     await route.continue();
   });
   await page.goto('./');
-  await page.getByRole('button', { name: /Wortkette/ }).click();
+  await page.getByRole('button', { name: /^Wortkette(?! für)/ }).click();
   const time = page.getByTestId('time');
   const full = await time.textContent();
   await page.getByRole('button', { name: 'Los geht’s' }).click();
@@ -33,7 +33,7 @@ test('Ein Wort, das vor dem Startwort getippt wird, bleibt stehen', async ({ pag
     await route.continue();
   });
   await page.goto('./');
-  await page.getByRole('button', { name: /Wortkette/ }).click();
+  await page.getByRole('button', { name: /^Wortkette(?! für)/ }).click();
   const input = page.getByRole('textbox', { name: 'Wort eingeben' });
   await input.fill('Haustür');
   await input.press('Enter');
@@ -48,7 +48,7 @@ test('Bei „Neuer Anfang“ steht die Zeit, bis das neue Wort zu sehen ist', as
     await route.continue();
   });
   await page.goto('./?start=Haus');
-  await page.getByRole('button', { name: /Wortkette/ }).click();
+  await page.getByRole('button', { name: /^Wortkette(?! für)/ }).click();
   await page.getByRole('button', { name: 'Los geht’s' }).click();
   await expect(page.getByTestId('hint').locator('strong')).toHaveText('Haus…');
 

@@ -19,6 +19,7 @@ import {
   type Tier,
 } from './dictionary';
 import { COMPOUND_POINTS, LETTER_POOL, MANUAL_POINTS, TIER_POINTS, type Source } from './modes';
+import { KIDS_STARTS, ROLE_SHARE, ROLE_WORDS, THEMES, type ThemeId } from './themes';
 
 function randomItem<T>(items: readonly T[]): T {
   return items[Math.floor(Math.random() * items.length)];
@@ -78,18 +79,48 @@ function tongueCandidates(letter: string): Promise<Entry[]> {
 
 export interface TonguePuzzle {
   answer: Entry;
+  /** Theme puzzles: a short description of the word. */
+  hint?: string;
   /** Positions in the order they are revealed; the first one is shown from the start. */
   order: number[];
 }
 
 export async function newTonguePuzzle(exclude: Set<string>): Promise<TonguePuzzle> {
+  // Now and then a role against the cliché: Pilotin, Erzieher.
+  if (Math.random() < ROLE_SHARE) {
+    const role = await roleWord(exclude, (e) => e.word.length <= 14);
+    if (role) return puzzleFor(role);
+  }
   for (let attempt = 0; ; attempt++) {
     const list = await tongueCandidates(randomItem([...LETTER_POOL]));
     const answer = randomItem(list);
     if (exclude.has(answer.word.toLowerCase()) && attempt < 20) continue;
-    const rest = shuffle([...Array(answer.word.length).keys()].slice(1));
-    return { answer, order: [0, ...rest] };
+    return puzzleFor(answer);
   }
+}
+
+function puzzleFor(answer: Entry, hint?: string): TonguePuzzle {
+  const rest = shuffle([...Array(answer.word.length).keys()].slice(1));
+  return { answer, order: [0, ...rest], ...(hint ? { hint } : {}) };
+}
+
+/** A role word from ROLE_WORDS the dictionary knows and that is not excluded. */
+async function roleWord(exclude: Set<string>, fits: (e: Entry) => boolean): Promise<Entry | undefined> {
+  for (const word of shuffle([...ROLE_WORDS])) {
+    if (exclude.has(word.toLowerCase())) continue;
+    const entry = await find(word.toLowerCase());
+    if (entry && !entry.hidden && isNoun(entry.word) && fits(entry)) return entry;
+  }
+  return undefined;
+}
+
+/** A puzzle from a theme list, with its description (Gleichstellung, Kita & Kindheit). */
+export async function newThemePuzzle(theme: ThemeId, exclude: Set<string>): Promise<TonguePuzzle> {
+  const words = THEMES[theme];
+  const fresh = words.filter((w) => !exclude.has(w.word.toLowerCase()));
+  const pick = randomItem(fresh.length > 0 ? fresh : words);
+  const answer = (await find(pick.word.toLowerCase())) ?? { word: pick.word, tier: 3 };
+  return puzzleFor({ ...answer, word: pick.word }, pick.hint);
 }
 
 /** Points for a correct guess while `hidden` letters are still hidden. */
@@ -168,6 +199,40 @@ export async function newChainStart(exclude: Set<string>): Promise<string> {
   return 'Haus';
 }
 
+/** A start word for the chain with children: a thing they know (Haus, Ball, Sonne). */
+export async function newKidsStart(exclude: Set<string>): Promise<string> {
+  const fresh = KIDS_STARTS.filter((w) => !exclude.has(w.toLowerCase()));
+  for (const word of shuffle(fresh.length > 0 ? fresh : [...KIDS_STARTS])) {
+    if (await continuesWell(word)) return word;
+  }
+  return 'Haus';
+}
+
+/**
+ * A step in the chain with children. Real words count as always; a word
+ * the child made up from the link and a known noun counts too
+ * (Sonnen|hund, Ball|auto): inventing words is part of learning language.
+ */
+export async function checkKidsStep(input: string, link: string, ownWords: Record<string, string> = {}): Promise<ChainStep> {
+  const step = await checkChainStep(input, link, ownWords);
+  if (step.ok || step.reason !== 'unknown') return step;
+  const lower = normalize(input);
+  for (const { head, elements } of linkForms(link)) {
+    if (!lower.startsWith(head)) continue;
+    for (const element of elements) {
+      const tail = lower.slice(head.length).slice(element.length);
+      if (!lower.slice(head.length).startsWith(element) || tail.length < 3) continue;
+      const next = await find(tail);
+      if (next && isNoun(next.word) && !next.hidden && next.tier <= 3) {
+        const base = await baseNoun(next, false);
+        const word = input.trim()[0].toUpperCase() + lower.slice(1);
+        return { ok: true, word, next: base.word, points: 1, source: 'invented' };
+      }
+    }
+  }
+  return step;
+}
+
 /**
  * Familiar nouns that would have continued the chain after `link`, the most
  * common first: the solution shown after a round (Tür -> Türklinke, Türrahmen …).
@@ -198,8 +263,8 @@ export async function chainSuggestions(link: string, exclude: Set<string>, count
       if (groups.size >= count) break;
       groups.set(key, { ...c });
       roots.set(family, key);
-    } else if (key === lower) {
-      // The base form leads, the other form follows it: Staatsanwalt · Staatsanwältin.
+    } else if (key !== lower) {
+      // The feminine form leads, the base form follows it: Staatsanwältin · Staatsanwalt.
       groups.set(key, { ...c, variants: [group.word, ...(group.variants ?? [])] });
     } else {
       groups.set(key, { ...group, variants: [...(group.variants ?? []), c.word] });

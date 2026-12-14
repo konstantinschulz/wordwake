@@ -27,17 +27,39 @@ const PHONES: Phone[] = [
   { name: 'Pixel 7', width: 412, height: 915, keyboard: 420 },
 ];
 
-type Mode = 'Anfangsbuchstabe' | 'Wortanfang' | 'Zungenspitze' | 'Wortkette';
-const MODES: Mode[] = ['Anfangsbuchstabe', 'Wortanfang', 'Zungenspitze', 'Wortkette'];
-
-/** What must stay visible; the search modes show their prompt in the status row, the others a hint row. */
-const essentials = (mode: Mode) => [
-  mode === 'Zungenspitze' || mode === 'Wortkette' ? 'hint' : 'prompt',
-  'time',
-  'score',
-  'feedback',
-  'input',
+type Mode =
+  | 'Anfangsbuchstabe'
+  | 'Wortanfang'
+  | 'Zungenspitze'
+  | 'Wortkette'
+  | 'Gleichstellung'
+  | 'Kita & Kindheit'
+  | 'Wortkette für Kinder';
+const MODES: Mode[] = [
+  'Anfangsbuchstabe',
+  'Wortanfang',
+  'Zungenspitze',
+  'Wortkette',
+  'Gleichstellung',
+  'Kita & Kindheit',
+  'Wortkette für Kinder',
 ];
+
+/**
+ * What must stay visible; the search modes show their prompt in the status
+ * row, the others a hint row. The chain with children has no time.
+ */
+const essentials = (mode: Mode) =>
+  [
+    mode === 'Anfangsbuchstabe' || mode === 'Wortanfang' ? 'prompt' : 'hint',
+    mode === 'Wortkette für Kinder' ? '' : 'time',
+    'score',
+    'feedback',
+    'input',
+  ].filter(Boolean);
+
+/** The mode's button on the start screen: "Wortkette" is not "Wortkette für Kinder". */
+const modeButton = (mode: string) => new RegExp(`^${mode}(?! für)`);
 
 /** Fails unless the element is inside the visible area and not covered by anything. */
 async function expectUnobstructed(page: Page, testId: string, visibleHeight: number) {
@@ -154,6 +176,21 @@ const PLAY: Record<Mode, (page: Page, check: () => Promise<void>) => Promise<voi
     await check();
   },
 
+  async Gleichstellung(page, check) {
+    // With its description, the hint row is at its tallest.
+    await expect(page.getByTestId('theme-hint')).toBeVisible();
+    await PLAY.Zungenspitze(page, check);
+  },
+
+  async 'Kita & Kindheit'(page, check) {
+    await PLAY.Gleichstellung(page, check);
+  },
+
+  async 'Wortkette für Kinder'(page, check) {
+    await expect(page.getByTestId('time')).toHaveCount(0);
+    await PLAY.Wortkette(page, check);
+  },
+
   async Wortkette(page, check) {
     const link = page.getByTestId('hint').locator('strong');
     // A fresh start word may need several word files first (1–2 MB each), which under a
@@ -167,7 +204,8 @@ const PLAY: Record<Mode, (page: Page, check: () => Promise<void>) => Promise<voi
     const nouns = (await wordsStartingWith(page, start, 3, 400)).filter((w) => w[0] === w[0].toUpperCase());
     for (const word of nouns.slice(0, 80)) {
       await submit(page, word);
-      if ((await page.getByTestId('feedback').textContent())!.startsWith('+')) {
+      // A counted word: "+3 Haustür …", or with children a cheer for the growing animal ("🐣 …").
+      if (/^(\+|\p{Extended_Pictographic})/u.test((await page.getByTestId('feedback').textContent())!)) {
         linked = true;
         break;
       }
@@ -198,7 +236,7 @@ for (const phone of PHONES) {
           height: keyboard === 'resize' ? visibleHeight : phone.height,
         });
         await page.goto('./');
-        await page.getByRole('button', { name: new RegExp(mode) }).click();
+        await page.getByRole('button', { name: modeButton(mode) }).click();
 
         if (mode === 'Wortanfang') {
           // The longest prompt is the hardest case for the status row.

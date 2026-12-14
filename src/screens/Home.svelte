@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { MODES, type ModeId } from '../lib/modes';
+  import { GROUP_TITLES, MODES, type ModeGroup, type ModeId } from '../lib/modes';
   import { best, streak, DURATIONS, type SavedState } from '../lib/storage';
 
   interface Props {
@@ -12,6 +12,10 @@
 
   const days = $derived(streak(saved));
   const seconds = $derived(saved.settings.seconds);
+  const groups = (Object.keys(GROUP_TITLES) as ModeGroup[]).map((group) => ({
+    group,
+    modes: Object.values(MODES).filter((m) => m.group === group),
+  }));
 </script>
 
 <main>
@@ -33,20 +37,23 @@
     </div>
   {/if}
 
-  <section class="modes">
-    {#each Object.values(MODES) as mode (mode.id)}
-      {@const record = best(saved, mode.id, seconds)}
-      <button class="mode card" onclick={() => onPlay(mode.id)}>
-        <span class="glyph" aria-hidden="true">{mode.glyph}</span>
-        <span class="text">
-          <span class="title">{mode.title}</span>
-          <span class="muted">{mode.tagline}</span>
-          {#if record > 0}<span class="record">Rekord ({seconds} s): {record} Punkte</span>{/if}
-        </span>
-        <span class="go" aria-hidden="true">›</span>
-      </button>
-    {/each}
-  </section>
+  {#each groups as { group, modes } (group)}
+    <section class="modes" aria-label={GROUP_TITLES[group]}>
+      {#if group !== 'play'}<h2 class="eyebrow">{GROUP_TITLES[group]}</h2>{/if}
+      {#each modes as mode (mode.id)}
+        {@const record = mode.group === 'together' ? 0 : best(saved, mode.id, seconds)}
+        <button class="mode card" onclick={() => onPlay(mode.id)}>
+          <span class="glyph" class:symbol={mode.glyph === '⚖'} aria-hidden="true">{mode.glyph}</span>
+          <span class="text">
+            <span class="title">{mode.title}</span>
+            <span class="muted">{mode.tagline}</span>
+            {#if record > 0}<span class="record">Rekord ({seconds} s): {record} Punkte</span>{/if}
+          </span>
+          <span class="go" aria-hidden="true">›</span>
+        </button>
+      {/each}
+    </section>
+  {/each}
 
   <fieldset class="duration">
     <legend class="eyebrow">Zeit pro Runde</legend>
@@ -108,6 +115,10 @@
     gap: 12px;
   }
 
+  .modes h2 {
+    margin: 6px 0 0;
+  }
+
   .mode {
     display: flex;
     align-items: center;
@@ -134,6 +145,12 @@
     font-size: 1.5rem;
     color: var(--night);
     background: linear-gradient(160deg, var(--sun), var(--dawn));
+  }
+
+  /* The scales are drawn small in most fonts. */
+  .glyph.symbol {
+    font-size: 2.3rem;
+    font-weight: 400;
   }
 
   .text {

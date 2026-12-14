@@ -1,6 +1,8 @@
 <script lang="ts">
   import { suggestions, normalize, type Entry, type Tier } from '../lib/dictionary';
-  import { isSearchMode, MODES, MANUAL_POINTS, TIER_LABEL } from '../lib/modes';
+  import { THEMES } from '../lib/themes';
+  import { inventedPraise, kidsLevel } from '../lib/rewards';
+  import { isChainMode, isSearchMode, isTongueMode, MODES, MANUAL_POINTS, TIER_LABEL } from '../lib/modes';
   import WordSheet from '../components/WordSheet.svelte';
   import { DIRECT, reportContext, type SendResult } from '../lib/feedback';
   import { chainSuggestions } from '../lib/puzzles';
@@ -35,10 +37,25 @@
   );
 
   const subtitle = $derived(
-    [mode.title, mode.display(round.prompt), `${round.seconds} s`].filter(Boolean).join(' · '),
+    [mode.title, mode.display(round.prompt), round.seconds ? `${round.seconds} s` : ''].filter(Boolean).join(' · '),
+  );
+  // Theme puzzles: the description of each word, for the words not guessed.
+  const themeHints = $derived(
+    round.mode === 'equality' || round.mode === 'kita'
+      ? new Map(THEMES[round.mode].map((w) => [w.word, w.hint]))
+      : null,
+  );
+  // Chain with children: the animal they reached, and a kind word for the effort.
+  const kidsReward = $derived(
+    round.mode === 'kids'
+      ? {
+          level: kidsLevel(round.words.length),
+          invented: inventedPraise(round.words.filter((w) => w.source === 'invented').length),
+        }
+      : null,
   );
   const wordsHeading = $derived(
-    round.mode === 'tongue' ? 'Erraten' : round.mode === 'chain' ? 'Deine Kette' : 'Deine Wörter',
+    isTongueMode(round.mode) ? 'Erraten' : isChainMode(round.mode) ? 'Deine Kette' : 'Deine Wörter',
   );
 
   // "Wieder wach?": for Zungenspitze the words not guessed, for the search
@@ -48,7 +65,7 @@
   let continuations: Entry[] | null = $state(null);
   $effect(() => {
     const exclude = new Set(round.words.map((w) => normalize(w.word)));
-    if (round.mode === 'chain' && round.open) {
+    if (isChainMode(round.mode) && round.open) {
       chainSuggestions(round.open, exclude)
         .then((list) => (continuations = list))
         .catch(() => (continuations = []));
@@ -67,7 +84,7 @@
 
   function open(word: string, details: (string | undefined)[]) {
     // Wortkette names its links in the details; the other modes their prompt ("B…").
-    const prompt = round.mode === 'chain' ? undefined : mode.display(round.prompt) || undefined;
+    const prompt = isChainMode(round.mode) ? undefined : mode.display(round.prompt) || undefined;
     sheet = { word, context: reportContext(round.mode, [prompt, ...details]) };
   }
 
@@ -95,7 +112,7 @@
     sendMessage = {
       opened: 'Danke! Bitte schick das Formular noch ab.',
       shared: 'Danke fürs Melden!',
-      copied: 'Text kopiert – schick ihn an die Entwickler.',
+      copied: 'Text kopiert – schick ihn uns per Mail oder Messenger.',
       cancelled: '',
       failed: 'Das hat nicht geklappt.',
     }[result];
@@ -105,7 +122,7 @@
   let confirmed: string[] = $state([]);
 
   function accept(text: string) {
-    if (round.mode === 'chain') {
+    if (isChainMode(round.mode)) {
       // The word did not continue the chain during the round, so it is not
       // added to it; it counts from the next chain on.
       confirmed = [...confirmed, text];
@@ -140,7 +157,20 @@
 <main>
   <header>
     <span class="eyebrow">{subtitle}</span>
-    <div class="total">
+    {#if kidsReward}
+      <!-- With children: an animal for the words found, stars, and praise for the effort. -->
+      <div class="reward" data-testid="reward">
+        <span class="animal pop" aria-hidden="true">{kidsReward.level.emoji}</span>
+        <p class="praise">{kidsReward.level.praise}</p>
+        {#if round.words.length > 0}
+          <p class="stars" aria-label="{round.words.length} {round.words.length === 1 ? 'Stern' : 'Sterne'}">
+            {'⭐'.repeat(Math.min(round.words.length, 20))}{round.words.length > 20 ? ` +${round.words.length - 20}` : ''}
+          </p>
+        {/if}
+        {#if kidsReward.invented}<p class="muted">{kidsReward.invented}</p>{/if}
+      </div>
+    {/if}
+    <div class="total" class:small={kidsReward}>
       <strong>{total}</strong>
       <span>{total === 1 ? 'Punkt' : 'Punkte'}</span>
     </div>
@@ -160,7 +190,7 @@
   {#if round.words.length > 0}
     <section>
       <h2>{wordsHeading}</h2>
-      <ul class="chips" class:chain={round.mode === 'chain'}>
+      <ul class="chips" class:chain={isChainMode(round.mode)}>
         {#each round.words as w, i (w.word)}
           {#if w.source === 'manual'}
             <li class="chip manual">
@@ -185,7 +215,7 @@
     <section>
       <h2>Nicht im Wörterbuch</h2>
       <p class="muted small">
-        {#if round.mode === 'chain'}
+        {#if isChainMode(round.mode)}
           Ist doch ein Wort? Tippe es an, dann zählt es in künftigen Ketten.
         {:else}
           Ist doch ein Wort? Tippe es an, dann zählt es {MANUAL_POINTS} Punkt – auch in allen künftigen Runden.
@@ -195,7 +225,7 @@
         {#each round.rejected as text (text)}
           <li>
             <button class="chip unknown" onclick={() => accept(text)}
-              >{text}<small>{round.mode === 'chain' ? '+ merken' : '+ zählen'}</small></button
+              >{text}<small>{isChainMode(round.mode) ? '+ merken' : '+ zählen'}</small></button
             >
           </li>
         {/each}
@@ -210,11 +240,23 @@
     <section>
       <h2>Wieder wach?</h2>
       <p class="muted small">Diese Wörter hast du nicht erraten:</p>
-      <ul class="chips">
-        {#each round.missed.filter(visible) as word (word)}
-          <li><button class="chip" onclick={() => open(word, ['Rätselwort'])}>{word}</button></li>
-        {/each}
-      </ul>
+      {#if themeHints}
+        <!-- Theme puzzles: each word with its description, to learn from. -->
+        <ul class="glossary" data-testid="glossary">
+          {#each round.missed.filter(visible) as word (word)}
+            <li>
+              <button class="chip" onclick={() => open(word, ['Rätselwort'])}>{word}</button>
+              {#if themeHints.get(word)}<span class="muted small">{themeHints.get(word)}</span>{/if}
+            </li>
+          {/each}
+        </ul>
+      {:else}
+        <ul class="chips">
+          {#each round.missed.filter(visible) as word (word)}
+            <li><button class="chip" onclick={() => open(word, ['Rätselwort'])}>{word}</button></li>
+          {/each}
+        </ul>
+      {/if}
     </section>
   {:else if continuations}
     <section data-testid="continuations">
@@ -273,7 +315,7 @@
     word={sheet.word}
     context={sheet.context}
     blocked={blocked.has(normalize(sheet.word))}
-    chain={round.mode === 'chain'}
+    chain={isChainMode(round.mode)}
     onBlock={block}
     onReport={report}
     onClose={() => (sheet = null)}
@@ -383,6 +425,54 @@
   }
 
   /* Wortkette: arrows between the links. */
+  .reward {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    margin: 10px 0 6px;
+  }
+
+  .animal {
+    font-size: 5.5rem;
+    line-height: 1.1;
+  }
+
+  .praise {
+    margin: 0;
+    font-size: 1.2rem;
+    line-height: 1.35;
+    text-align: center;
+  }
+
+  .stars {
+    margin: 0;
+    font-size: 1.3rem;
+    letter-spacing: 2px;
+    text-align: center;
+    overflow-wrap: anywhere;
+  }
+
+  .total.small strong {
+    font-size: 2.4rem;
+  }
+
+  .glossary {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .glossary li {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+  }
+
   .chips.chain {
     column-gap: 22px;
   }
