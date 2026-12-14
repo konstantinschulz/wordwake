@@ -3,6 +3,11 @@
  * after a break, which the service worker shows when the browser wakes it.
  */
 import { expect, test, type Page } from '@playwright/test';
+import { loadEnv } from 'vite';
+
+/** Whether the build has the optional push server: the same variables Vite reads (.env files, CI). */
+const env = loadEnv('production', process.cwd(), 'VITE_');
+const PUSH_CONFIGURED = !!(env.VITE_PUSH_URL && env.VITE_VAPID_PUBLIC_KEY);
 
 test('Nach der ersten Runde gibt es ein Abzeichen, der Fortschritt steht auf dem Start', async ({ page }) => {
   await page.goto('./');
@@ -109,11 +114,17 @@ test('Eine Push-Nachricht vom Erinnerungsdienst (ohne Inhalt) zeigt einen Witz',
   expect(text).not.toMatch(/vermiss|traurig|schade/i);
 });
 
-test('Ohne Erinnerungsdienst im Build gibt es auch keinen Hinweis darauf', async ({ page }) => {
+test('Den Hinweis auf den Erinnerungsdienst gibt es genau dann, wenn der Build ihn hat', async ({ page }) => {
   await page.goto('./');
+  await page.evaluate(() => navigator.serviceWorker.ready);
   await page.getByRole('button', { name: /Verlauf, Sicherung/ }).click();
   await expect(page.getByRole('heading', { name: 'Erinnerung' })).toBeVisible();
-  await expect(page.getByTestId('push-privacy')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Erinnerung einschalten' })).toBeVisible();
+  if (PUSH_CONFIGURED) {
+    await expect(page.getByTestId('push-privacy')).toContainText('nur die Push-Adresse');
+  } else {
+    await expect(page.getByTestId('push-privacy')).toHaveCount(0);
+  }
 });
 
 test('Klappt das Einschalten nicht, ist die Meldung nicht grün wie ein Erfolg', async ({ page }) => {

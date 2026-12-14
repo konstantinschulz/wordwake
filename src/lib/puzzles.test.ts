@@ -7,6 +7,7 @@ import {
   checkKidsStep,
   checkTongueGuess,
   continuesWell,
+  isMasculinePerson,
   newChainStart,
   newKidsStart,
   newThemePuzzle,
@@ -419,17 +420,55 @@ describe('Themenrätsel', () => {
 });
 
 describe('Rollen gegen das Klischee', () => {
-  it('stehen alle als Substantiv im Wörterbuch', async () => {
-    for (const word of ROLE_WORDS) {
+  it('stehen alle als Substantiv im Wörterbuch, mit „sie“ oder „er“ in der Umschreibung', async () => {
+    for (const { word, hint } of ROLE_WORDS) {
       expect((await find(word.toLowerCase()))?.word, word).toBe(word);
+      // The gender is the point: never a masculine form standing for everyone.
+      expect(hint, word).toMatch(word.endsWith('in') || word.endsWith('frau') ? /^Sie / : /^Er /);
+      expect(hint.toLowerCase(), word).not.toContain(word.toLowerCase().slice(0, Math.max(5, word.length - 4)));
     }
   });
 
-  it('kommen als Rätselwort vor', async () => {
+  it('kommen als Rätselwort vor, mit ihrer Umschreibung', async () => {
     const random = vi.spyOn(Math, 'random').mockReturnValue(0.01);
     try {
       const puzzle = await newTonguePuzzle(new Set());
-      expect(ROLE_WORDS).toContain(puzzle.answer.word);
+      const role = ROLE_WORDS.find((r) => r.word === puzzle.answer.word);
+      expect(role).toBeDefined();
+      expect(puzzle.hint).toBe(role!.hint);
+    } finally {
+      random.mockRestore();
+    }
+  });
+
+  it('erkennt männliche Personenwörter, zu denen es eine weibliche Form gibt', async () => {
+    const has = (w: string) => find(w).then((e) => e !== undefined);
+    const known = new Set<string>();
+    for (const w of ['fotografin', 'kollegin', 'ärztin', 'köchin', 'bäuerin', 'bauarbeiterin']) if (await has(w)) known.add(w);
+    const sync = (w: string) => known.has(w);
+    expect(isMasculinePerson('Fotograf', sync)).toBe(true);
+    expect(isMasculinePerson('Kollege', sync)).toBe(true);
+    expect(isMasculinePerson('Arzt', sync)).toBe(true);
+    expect(isMasculinePerson('Koch', sync)).toBe(true);
+    expect(isMasculinePerson('Bauer', sync)).toBe(true);
+    expect(isMasculinePerson('Bauarbeiter', sync)).toBe(true);
+    expect(isMasculinePerson('Fotografin', sync)).toBe(false);
+    expect(isMasculinePerson('Haus', sync)).toBe(false);
+  });
+
+  it('ohne Umschreibung kommt nie die männliche Form für alle (Fotograf, Bauarbeiter …)', async () => {
+    const random = vi.spyOn(Math, 'random');
+    try {
+      for (let i = 0; i < 300; i++) {
+        // Past the role words, into the general pool.
+        random.mockReturnValueOnce(0.99);
+        const puzzle = await newTonguePuzzle(new Set());
+        // Adjectives (formal, Formalin) are no people.
+        if (puzzle.hint || puzzle.answer.word[0] === puzzle.answer.word[0].toLowerCase()) continue;
+        const lower = puzzle.answer.word.toLowerCase();
+        const candidates = [lower + 'in', lower.replace(/e$/, '') + 'in'];
+        for (const f of candidates) expect(await find(f), `${puzzle.answer.word} → ${f}`).toBeUndefined();
+      }
     } finally {
       random.mockRestore();
     }

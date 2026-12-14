@@ -48,3 +48,20 @@ test('Die Wortkette für Kinder läuft ohne Zeit und nimmt ausgedachte Wörter',
   await expect(reward).toContainText('⭐⭐');
   await expect(reward).toContainText('selbst ausgedacht');
 });
+
+test('Rollenwörter in der Zungenspitze sagen „sie“ oder „er“, auch nach der Runde', async ({ page }) => {
+  // Always the role words (Pilotin, Erzieher …), which come up now and then.
+  await page.addInitScript(() => {
+    Math.random = () => 0.01;
+  });
+  await page.goto('./');
+  await page.getByRole('button', { name: /^Zungenspitze/ }).click();
+  await page.getByRole('button', { name: 'Los geht’s' }).click();
+  const hint = page.getByTestId('theme-hint');
+  await expect(hint).toHaveText(/^(Sie|Er) /);
+  const description = await hint.textContent();
+
+  await page.getByRole('button', { name: 'Weiß nicht' }).click();
+  await page.getByRole('button', { name: 'Runde beenden' }).click();
+  await expect(page.getByTestId('glossary')).toContainText(description!);
+});

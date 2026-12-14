@@ -19,7 +19,7 @@ import {
   type Tier,
 } from './dictionary';
 import { COMPOUND_POINTS, LETTER_POOL, MANUAL_POINTS, TIER_POINTS, type Source } from './modes';
-import { KIDS_STARTS, ROLE_SHARE, ROLE_WORDS, THEMES, type ThemeId } from './themes';
+import { KIDS_STARTS, ROLE_SHARE, ROLE_WORDS, THEMES, type ThemeId, type ThemeWord } from './themes';
 
 function randomItem<T>(items: readonly T[]): T {
   return items[Math.floor(Math.random() * items.length)];
@@ -41,6 +41,26 @@ const isNoun = (word: string) => word[0] !== word[0].toLowerCase();
 export const REVEAL_MS = 2000;
 
 const tongueCache = new Map<string, Promise<Entry[]>>();
+
+/**
+ * A masculine person noun that has a feminine form: Fotograf (Fotografin),
+ * Kollege (Kollegin), Arzt (Ärztin). Alone, as a puzzle answer, it reads as
+ * meaning everyone. Such people come up only as role words, with "er".
+ */
+export function isMasculinePerson(word: string, has: (w: string) => boolean): boolean {
+  if (!isNoun(word)) return false;
+  const lower = word.toLowerCase();
+  const stems = [lower, lower.replace(/e$/, '')];
+  // The last a, o or u takes an umlaut: Arzt -> Ärztin, Koch -> Köchin, Bauer -> Bäuerin.
+  const vowel = Math.max(lower.lastIndexOf('a'), lower.lastIndexOf('o'), lower.lastIndexOf('u'));
+  if (vowel >= 0) {
+    const umlaut = { a: 'ä', o: 'ö', u: 'ü' }[lower[vowel] as 'a'];
+    // "au" becomes "äu" (Bauer -> Bäuerin).
+    const at = lower[vowel] === 'u' && lower[vowel - 1] === 'a' ? vowel - 1 : vowel;
+    stems.push(lower.slice(0, at) + (at === vowel ? umlaut : 'ä') + lower.slice(at + 1));
+  }
+  return stems.some((st) => has(st + 'in'));
+}
 
 /**
  * Past participles ("beklebt", "eingedeckt") and nominalised verbs
@@ -69,7 +89,8 @@ function tongueCandidates(letter: string): Promise<Entry[]> {
           e.word.length >= 5 &&
           e.word.length <= 12 &&
           isBaseForm(e.word, byLower) &&
-          !isVerbForm(e.word, has),
+          !isVerbForm(e.word, has) &&
+          !isMasculinePerson(e.word, has),
       );
     });
     tongueCache.set(letter, p);
@@ -86,10 +107,10 @@ export interface TonguePuzzle {
 }
 
 export async function newTonguePuzzle(exclude: Set<string>): Promise<TonguePuzzle> {
-  // Now and then a role against the cliché: Pilotin, Erzieher.
+  // Now and then a role against the cliché, with "sie" or "er": Pilotin, Erzieher.
   if (Math.random() < ROLE_SHARE) {
-    const role = await roleWord(exclude, (e) => e.word.length <= 14);
-    if (role) return puzzleFor(role);
+    const role = await roleWord(exclude, (e) => e.word.length <= 16);
+    if (role) return puzzleFor(role.entry, role.hint);
   }
   for (let attempt = 0; ; attempt++) {
     const list = await tongueCandidates(randomItem([...LETTER_POOL]));
@@ -105,11 +126,14 @@ function puzzleFor(answer: Entry, hint?: string): TonguePuzzle {
 }
 
 /** A role word from ROLE_WORDS the dictionary knows and that is not excluded. */
-async function roleWord(exclude: Set<string>, fits: (e: Entry) => boolean): Promise<Entry | undefined> {
-  for (const word of shuffle([...ROLE_WORDS])) {
+async function roleWord(
+  exclude: Set<string>,
+  fits: (e: Entry) => boolean,
+): Promise<{ entry: Entry; hint: ThemeWord['hint'] } | undefined> {
+  for (const { word, hint } of shuffle([...ROLE_WORDS])) {
     if (exclude.has(word.toLowerCase())) continue;
     const entry = await find(word.toLowerCase());
-    if (entry && !entry.hidden && isNoun(entry.word) && fits(entry)) return entry;
+    if (entry && !entry.hidden && isNoun(entry.word) && fits(entry)) return { entry, hint };
   }
   return undefined;
 }

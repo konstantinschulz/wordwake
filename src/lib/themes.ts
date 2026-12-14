@@ -9,6 +9,11 @@ export interface ThemeWord {
   hint: string;
 }
 
+// Person words: neutral where the word is meant for everyone (Fachkraft,
+// Bezugsperson), and a gendered form only where the gender is the point, with
+// "sie" or "er" in the description (Tagesmutter, Tagesvater). Never the
+// masculine form standing for everyone.
+
 /** Gleichstellung: words from the history and present of equal rights. */
 const EQUALITY: ThemeWord[] = [
   { word: 'Gleichberechtigung', hint: 'Seit 1949 im Grundgesetz – erkämpft von Elisabeth Selbert' },
@@ -130,8 +135,8 @@ const EQUALITY: ThemeWord[] = [
 const KITA: ThemeWord[] = [
   { word: 'Eingewöhnung', hint: 'Behutsamer Übergang von der Familie in Krippe oder Kita' },
   { word: 'Bezugsperson', hint: 'Vertraute erwachsene Person, an die sich ein Kind wendet' },
-  { word: 'Bindung', hint: 'Enge emotionale Beziehung, beschrieben von John Bowlby' },
-  { word: 'Feinfühligkeit', hint: 'Signale des Kindes wahrnehmen, richtig deuten und prompt beantworten' },
+  { word: 'Bindung', hint: 'Enge emotionale Beziehung, erforscht von John Bowlby und Mary Ainsworth' },
+  { word: 'Feinfühligkeit', hint: 'Nach Mary Ainsworth: Signale des Kindes wahrnehmen, richtig deuten und prompt beantworten' },
   { word: 'Übergangsobjekt', hint: 'Kuscheltier oder Schnuffeltuch, das Sicherheit gibt' },
   { word: 'Fremdeln', hint: 'Scheu vor Unbekannten, oft um den achten Lebensmonat' },
   { word: 'Objektpermanenz', hint: 'Wissen, dass Dinge noch da sind, auch wenn man sie nicht sieht' },
@@ -167,20 +172,20 @@ const KITA: ThemeWord[] = [
   { word: 'Waldkindergarten', hint: 'Kita fast ganz unter freiem Himmel' },
   { word: 'Kindergarten', hint: 'Wort, das Friedrich Fröbel 1840 prägte – es ging sogar ins Englische ein' },
   { word: 'Montessoripädagogik', hint: '„Hilf mir, es selbst zu tun“' },
-  { word: 'Reggiopädagogik', hint: 'Aus Italien: Das Kind hat hundert Sprachen, der Raum ist der dritte Erzieher' },
+  { word: 'Reggiopädagogik', hint: 'Aus Italien: Das Kind hat hundert Sprachen, und der Raum ist die dritte Fachkraft' },
   { word: 'Krippe', hint: 'Betreuung für Kinder unter drei Jahren' },
   { word: 'Hort', hint: 'Betreuung für Schulkinder am Nachmittag' },
-  { word: 'Tagesvater', hint: 'Betreut Kinder in der Kindertagespflege, oft im eigenen Zuhause' },
-  { word: 'Erzieher', hint: 'Pädagogische Fachkraft in der Kita – es gibt nicht nur Frauen in dem Beruf' },
+  { word: 'Tagesvater', hint: 'Er betreut Kinder in der Kindertagespflege, oft im eigenen Zuhause' },
+  { word: 'Fachkraft', hint: 'Ein Wort für Erzieherinnen, Erzieher und alle pädagogisch Ausgebildeten im Kita-Team' },
   { word: 'Transition', hint: 'Fachwort für Übergänge, etwa von der Kita in die Schule' },
   // Places and people
   { word: 'Kindertagesstätte', hint: 'Das lange Wort hinter der Abkürzung „Kita“' },
   { word: 'Kindertagespflege', hint: 'Betreuung durch Tagesmütter und Tagesväter' },
-  { word: 'Tagesmutter', hint: 'Betreut als Selbstständige bis zu fünf Kinder gleichzeitig' },
+  { word: 'Tagesmutter', hint: 'Sie betreut als Selbstständige bis zu fünf Kinder gleichzeitig' },
   { word: 'Familienzentrum', hint: 'Kita, die zugleich Beratung und Angebote für ganze Familien bietet' },
-  { word: 'Bezugserzieherin', hint: 'Feste Fachkraft, die ein Kind besonders in der Eingewöhnung begleitet' },
-  { word: 'Kinderpflegerin', hint: 'Pädagogische Assistenzkraft mit Berufsfachschulausbildung' },
-  { word: 'Kindheitspädagogin', hint: 'Hochschulabschluss in Pädagogik der frühen Kindheit' },
+  { word: 'Bezugsfachkraft', hint: 'Begleitet ein bestimmtes Kind besonders eng, vor allem in der Eingewöhnung' },
+  { word: 'Ergänzungskraft', hint: 'Unterstützt das Kita-Team, oft mit einer Ausbildung in der Kinderpflege' },
+  { word: 'Kindheitspädagogik', hint: 'Studiengang für die Arbeit mit Kindern bis etwa zehn Jahre' },
   { word: 'Heilpädagogik', hint: 'Pädagogik für Menschen mit Behinderung oder besonderem Förderbedarf' },
   { word: 'Integrationskraft', hint: 'Zusätzliche Fachkraft für ein Kind mit besonderem Unterstützungsbedarf' },
   { word: 'Fachberatung', hint: 'Unterstützt Kitas bei pädagogischen Fragen' },
@@ -273,17 +278,52 @@ export const THEMES: Record<ThemeId, ThemeWord[]> = { equality: EQUALITY, kita: 
 /**
  * People in roles that clichés give to the other gender: women in technology,
  * crafts, science and leadership, men in care and education. They come up
- * now and then as Zungenspitze puzzles. (Not as start words of the chain:
- * hardly any compound starts with Ingenieurin or Erzieher.)
+ * now and then as Zungenspitze puzzles, with a description that says "sie" or
+ * "er": so "Erzieher" means a man in the Kita, not everyone in the job. (Not
+ * as start words of the chain: hardly any compound starts with Ingenieurin.)
  */
-export const ROLE_WORDS = [
-  'Pilotin', 'Ingenieurin', 'Informatikerin', 'Chirurgin', 'Elektrikerin', 'Mechanikerin', 'Tischlerin',
-  'Schreinerin', 'Dachdeckerin', 'Feuerwehrfrau', 'Polizistin', 'Bürgermeisterin', 'Kanzlerin',
-  'Astronautin', 'Physikerin', 'Chemikerin', 'Mathematikerin', 'Professorin', 'Kapitänin', 'Schiedsrichterin',
-  'Bauleiterin', 'Chefin', 'Försterin', 'Busfahrerin', 'Erfinderin', 'Regisseurin', 'Dirigentin',
-  'Komponistin', 'Unternehmerin', 'Richterin', 'Ministerin', 'Präsidentin', 'Architektin', 'Forscherin',
-  'Erzieher', 'Krankenpfleger', 'Altenpfleger', 'Hausmann', 'Grundschullehrer',
-  'Babysitter', 'Florist',
+export const ROLE_WORDS: ThemeWord[] = [
+  { word: 'Pilotin', hint: 'Sie fliegt das Flugzeug, vorne im Cockpit' },
+  { word: 'Ingenieurin', hint: 'Sie plant und konstruiert Maschinen, Brücken oder Anlagen' },
+  { word: 'Informatikerin', hint: 'Sie entwickelt Software und weiß, wie Computer rechnen' },
+  { word: 'Chirurgin', hint: 'Sie operiert im OP-Saal' },
+  { word: 'Elektrikerin', hint: 'Sie verlegt Leitungen und schließt Steckdosen an' },
+  { word: 'Mechanikerin', hint: 'Sie repariert Motoren und Maschinen' },
+  { word: 'Tischlerin', hint: 'Sie baut Möbel aus Holz – im Süden sagt man anders dazu' },
+  { word: 'Schreinerin', hint: 'Sie baut Möbel aus Holz – im Norden sagt man anders dazu' },
+  { word: 'Dachdeckerin', hint: 'Sie arbeitet ganz oben und deckt Häuser mit Ziegeln' },
+  { word: 'Feuerwehrfrau', hint: 'Sie löscht Brände und rettet Menschen' },
+  { word: 'Polizistin', hint: 'Sie sorgt in Uniform für Sicherheit' },
+  { word: 'Bürgermeisterin', hint: 'Sie steht an der Spitze einer Stadt oder Gemeinde' },
+  { word: 'Kanzlerin', hint: 'Sie führt die Bundesregierung' },
+  { word: 'Astronautin', hint: 'Sie fliegt ins All' },
+  { word: 'Physikerin', hint: 'Sie erforscht Kräfte, Licht und Materie – wie Lise Meitner' },
+  { word: 'Chemikerin', hint: 'Sie untersucht Stoffe und wie sie miteinander reagieren' },
+  { word: 'Mathematikerin', hint: 'Sie beweist Sätze – wie Emmy Noether' },
+  { word: 'Professorin', hint: 'Sie lehrt und forscht an der Hochschule' },
+  { word: 'Kapitänin', hint: 'Sie hat das Kommando auf dem Schiff' },
+  { word: 'Schiedsrichterin', hint: 'Sie pfeift das Spiel' },
+  { word: 'Bauleiterin', hint: 'Sie behält auf der Baustelle den Überblick' },
+  { word: 'Chefin', hint: 'Sie leitet den Laden' },
+  { word: 'Försterin', hint: 'Sie kümmert sich um den Wald' },
+  { word: 'Busfahrerin', hint: 'Sie lenkt den Linienbus durch die Stadt' },
+  { word: 'Erfinderin', hint: 'Sie hat sich etwas ganz Neues ausgedacht – wie Melitta Bentz den Kaffeefilter' },
+  { word: 'Regisseurin', hint: 'Sie sagt am Filmset, wann die Kamera läuft' },
+  { word: 'Dirigentin', hint: 'Sie leitet das Orchester mit dem Taktstock' },
+  { word: 'Komponistin', hint: 'Sie schreibt Musik – wie Clara Schumann' },
+  { word: 'Unternehmerin', hint: 'Sie hat eine eigene Firma gegründet' },
+  { word: 'Richterin', hint: 'Sie fällt das Urteil – im Namen des Volkes' },
+  { word: 'Ministerin', hint: 'Sie leitet ein Ressort der Regierung' },
+  { word: 'Präsidentin', hint: 'Sie steht an der Spitze eines Staates' },
+  { word: 'Architektin', hint: 'Sie entwirft Häuser' },
+  { word: 'Forscherin', hint: 'Sie sucht nach neuen Erkenntnissen' },
+  { word: 'Erzieher', hint: 'Er begleitet Kinder in der Kita' },
+  { word: 'Krankenpfleger', hint: 'Er versorgt Kranke auf der Station' },
+  { word: 'Altenpfleger', hint: 'Er kümmert sich um alte Menschen' },
+  { word: 'Hausmann', hint: 'Er schmeißt den Haushalt' },
+  { word: 'Grundschullehrer', hint: 'Er bringt Kindern der ersten Klasse das Lesen bei' },
+  { word: 'Babysitter', hint: 'Er passt abends auf die Kinder auf' },
+  { word: 'Florist', hint: 'Er bindet Blumensträuße' },
 ];
 
 /** Share of Zungenspitze puzzles taken from ROLE_WORDS. */

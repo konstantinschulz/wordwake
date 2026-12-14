@@ -1,6 +1,6 @@
 <script lang="ts">
   import { suggestions, normalize, type Entry, type Tier } from '../lib/dictionary';
-  import { THEMES } from '../lib/themes';
+  import { ROLE_WORDS, THEMES } from '../lib/themes';
   import { inventedPraise, kidsLevel } from '../lib/rewards';
   import type { Gains } from '../lib/progress';
   import { isChainMode, isSearchMode, isTongueMode, MODES, MANUAL_POINTS, TIER_LABEL } from '../lib/modes';
@@ -44,10 +44,13 @@
     [mode.title, mode.display(round.prompt), round.seconds ? `${round.seconds} s` : ''].filter(Boolean).join(' · '),
   );
   // Theme puzzles: the description of each word, for the words not guessed.
+  // Zungenspitze: the role words, whose "sie" or "er" belongs to them.
   const themeHints = $derived(
     round.mode === 'equality' || round.mode === 'kita'
       ? new Map(THEMES[round.mode].map((w) => [w.word, w.hint]))
-      : null,
+      : round.mode === 'tongue' && round.missed?.some((w) => ROLE_WORDS.some((r) => r.word === w))
+        ? new Map(ROLE_WORDS.map((w) => [w.word, w.hint]))
+        : null,
   );
   // Chain with children: the animal they reached, and a kind word for the effort.
   const kidsReward = $derived(
