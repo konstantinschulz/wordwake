@@ -5,6 +5,7 @@
 <script lang="ts">
   import { onDestroy, untrack } from 'svelte';
   import GameShell from '../components/GameShell.svelte';
+  import LetterTiles from '../components/LetterTiles.svelte';
   import { feedback as say, RoundClock, type Feedback } from '../lib/clock.svelte';
   import { MODES, type FoundWord } from '../lib/modes';
   import { checkTongueGuess, newThemePuzzle, newTonguePuzzle, REVEAL_MS, tonguePoints, type TonguePuzzle } from '../lib/puzzles';
@@ -129,15 +130,11 @@
   {onCancel}
 >
   {#snippet hint()}
-    <div class="tiles" style:--n={letters.length} aria-label="Gesuchtes Wort, {letters.length} Buchstaben">
-      {#if puzzle}
-        {#each letters as letter, i (i)}
-          <span class="tile" class:open={shown.has(i)}>{shown.has(i) ? letter : ''}</span>
-        {/each}
-      {:else}
-        <span class="muted">…</span>
-      {/if}
-    </div>
+    {#if puzzle}
+      <LetterTiles word={puzzle.answer.word} {shown} />
+    {:else}
+      <div class="waiting muted">…</div>
+    {/if}
     {#if puzzle?.hint}<p class="theme-hint" data-testid="theme-hint">{puzzle.hint}</p>{/if}
   {/snippet}
 
@@ -156,27 +153,10 @@
 </GameShell>
 
 <style>
-  .tiles {
-    display: flex;
-    justify-content: center;
-    gap: 4px;
+  .waiting {
     min-height: 46px;
-    align-items: center;
-  }
-
-  .tile {
-    flex: 0 1 38px;
-    min-width: 0;
-    height: 46px;
     display: grid;
     place-items: center;
-    border-radius: 8px;
-    border-bottom: 3px solid var(--mist);
-    background: var(--faint);
-    font-family: var(--serif);
-    font-weight: 700;
-    /* Shrinks for long words so all tiles fit next to each other. */
-    font-size: min(1.6rem, calc((100vw - 40px) / var(--n) * 0.62));
   }
 
   .theme-hint {
@@ -185,18 +165,5 @@
     font-size: 0.95rem;
     line-height: 1.3;
     color: var(--mist);
-  }
-
-  /* A revealed letter turns over like a card. */
-  .tile.open {
-    border-bottom-color: var(--sun);
-    animation: flip var(--gentle) var(--ease-out);
-  }
-
-  @keyframes flip {
-    from {
-      transform: perspective(200px) rotateX(-90deg);
-      opacity: 0.3;
-    }
   }
 </style>

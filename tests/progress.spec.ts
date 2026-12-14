@@ -145,3 +145,21 @@ test('Klappt das Einschalten nicht, ist die Meldung nicht grün wie ein Erfolg',
   expect(color).not.toBe(ok);
   await expect(page.getByRole('button', { name: 'Erinnerung einschalten' })).toBeVisible();
 });
+
+test('Tag und Nacht: folgt dem Gerät, bis man selbst wählt', async ({ browser }) => {
+  const context = await browser.newContext({ colorScheme: 'light' });
+  const page = await context.newPage();
+  const theme = () => page.evaluate(() => document.documentElement.dataset.theme);
+  await page.goto('./');
+  expect(await theme()).toBe('light');
+  await page.getByRole('button', { name: /Verlauf, Sicherung/ }).click();
+  await expect(page.getByRole('button', { name: 'Wie das Gerät' })).toHaveAttribute('aria-pressed', 'true');
+
+  await page.getByRole('button', { name: 'Nacht' }).click();
+  expect(await theme()).toBe('dark');
+  // Before the app has even started, the page is already in the chosen colours.
+  await page.route('**/assets/*.js', (route) => route.abort());
+  await page.reload();
+  expect(await theme()).toBe('dark');
+  await context.close();
+});

@@ -10,6 +10,7 @@
 <script lang="ts">
   import { onDestroy, tick, untrack, type Snippet } from 'svelte';
   import type { Feedback, RoundClock } from '../lib/clock.svelte';
+  import Segmented from './Segmented.svelte';
   import { DURATIONS } from '../lib/storage';
   import { sky, skyBoost } from '../lib/sky.svelte';
 
@@ -220,14 +221,14 @@
       <h1 class="ready-title">{title}</h1>
       <p class="muted">{tagline}.</p>
       {#if !untimed && seconds && onSeconds}
-        <fieldset class="duration">
-          <legend class="eyebrow">Zeit pro Runde</legend>
-          <div class="segments">
-            {#each DURATIONS as d (d)}
-              <button class:active={d === seconds} aria-pressed={d === seconds} onclick={() => onSeconds(d)}>{d} s</button>
-            {/each}
-          </div>
-        </fieldset>
+        <div class="duration">
+          <Segmented
+            label="Zeit pro Runde"
+            options={DURATIONS.map((d) => ({ id: d, label: `${d} s` }))}
+            value={seconds}
+            onChange={onSeconds}
+          />
+        </div>
       {/if}
       <button class="btn" onclick={startFromButton}>Los geht’s</button>
       {@render readyActions?.()}
@@ -318,7 +319,7 @@
     font-family: var(--serif);
     font-weight: 700;
     font-size: 1.1rem;
-    color: var(--sun);
+    color: var(--sun-text);
     pointer-events: none;
     animation: rise 0.9s var(--ease-out) forwards;
   }
@@ -338,11 +339,11 @@
   .score strong {
     font-family: var(--serif);
     font-size: 1.6rem;
-    color: var(--paper);
+    color: var(--text);
   }
 
   .urgent .time strong {
-    color: var(--dawn);
+    color: var(--dawn-text);
     animation: pulse 1s ease-in-out infinite;
   }
 
@@ -404,7 +405,7 @@
   }
 
   .feedback .warn {
-    color: var(--dawn);
+    color: var(--dawn-text);
   }
 
   .feedback .info {
@@ -430,8 +431,8 @@
     padding: 0 16px;
     border-radius: var(--radius);
     border: 1px solid var(--line);
-    background: rgba(251, 244, 234, 0.95);
-    color: var(--night);
+    background: var(--field);
+    color: var(--field-text);
     font: inherit;
     font-size: 1.25rem; /* ≥16px, so iOS does not zoom in */
     outline: none;
@@ -442,14 +443,14 @@
   }
 
   input::placeholder {
-    color: #8a8aa3;
+    color: var(--field-placeholder);
   }
 
   .send {
     width: 52px;
     border-radius: var(--radius);
     background: var(--sun);
-    color: var(--night);
+    color: var(--on-accent);
     font-size: 1.4rem;
     font-weight: 700;
   }
@@ -476,38 +477,7 @@
   }
 
   .duration {
-    border: 0;
-    margin: 0 0 8px;
-    padding: 0;
-  }
-
-  .duration legend {
     margin-bottom: 8px;
-    padding: 0;
-  }
-
-  .segments {
-    display: grid;
-    grid-template-columns: repeat(4, 1fr);
-    padding: 4px;
-    gap: 4px;
-    border-radius: 999px;
-    background: var(--faint);
-    border: 1px solid var(--line);
-  }
-
-  .segments button {
-    min-height: 40px;
-    border-radius: 999px;
-    font-weight: 600;
-    color: var(--mist);
-    font-variant-numeric: lining-nums tabular-nums;
-    transition: background var(--quick) ease, color var(--quick) ease;
-  }
-
-  .segments button.active {
-    background: var(--paper);
-    color: var(--night);
   }
 
   /* The only part that may end up under the keyboard; it scrolls on its own. */

@@ -1,5 +1,6 @@
 <script lang="ts">
   import ModeIcon from '../components/ModeIcon.svelte';
+  import { dailyNumber, dailyStreak, dailyWord, dayKey } from '../lib/daily';
   import { GROUP_TITLES, MODES, type ModeGroup, type ModeId } from '../lib/modes';
   import { BADGES, earnedBadges, wakefulness } from '../lib/progress';
   import { best, streak, type SavedState } from '../lib/storage';
@@ -9,8 +10,24 @@
     onPlay: (mode: ModeId) => void;
     onData: () => void;
     onBadges: () => void;
+    onDaily: () => void;
   }
-  let { saved, onPlay, onData, onBadges }: Props = $props();
+  let { saved, onPlay, onData, onBadges, onDaily }: Props = $props();
+
+  // Today's puzzle: new, begun, guessed or not.
+  const today = dayKey();
+  const todays = $derived(saved.daily?.[today]);
+  const dailyLength = dailyWord(today).length;
+  const dailyDays = $derived(dailyStreak(saved.daily ?? {}, today));
+  const dailyStatus = $derived(
+    !todays
+      ? 'Ein Wort für alle, jeden Tag ein neues'
+      : !todays.done
+        ? `Angefangen: ${todays.revealed} von ${dailyLength} Buchstaben zu sehen`
+        : todays.solved
+          ? `Erraten mit ${todays.revealed} von ${dailyLength} Buchstaben ✓`
+          : 'Heute nicht erraten – morgen gibt’s ein neues',
+  );
 
   const days = $derived(streak(saved));
   const wake = $derived(wakefulness(saved.rounds));
@@ -27,6 +44,17 @@
     <h1>Wordwake</h1>
     <p class="muted">Schnelle Wortspiele, die vergessene Wörter wieder wecken.</p>
   </header>
+
+  <!-- The daily puzzle: the same word for everyone, a reason to come back each day. -->
+  <button class="daily card" class:fresh={!todays?.done} data-testid="daily" onclick={onDaily}>
+    <span class="daily-number" aria-hidden="true"><small>Nr.</small>{dailyNumber(today)}</span>
+    <span class="text">
+      <span class="title">Tagesrätsel{#if !todays}<span class="new">Neu</span>{/if}</span>
+      <span class="muted">{dailyStatus}</span>
+      {#if dailyDays > 1}<span class="record">🔥 {dailyDays} Tage in Folge</span>{/if}
+    </span>
+    <span class="go" aria-hidden="true">›</span>
+  </button>
 
   {#if saved.rounds.length > 0}
     <!-- Progress beyond the single round: how awake, streak, badges. Opens the badges. -->
@@ -150,7 +178,59 @@
   .stats strong {
     font-family: var(--serif);
     font-size: 1.4rem;
-    color: var(--sun);
+    color: var(--sun-text);
+  }
+
+  .daily {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 14px;
+    text-align: left;
+    transition: transform var(--quick) ease;
+  }
+
+  .daily:active {
+    transform: scale(0.985);
+  }
+
+  /* Still open today: framed in sunlight. */
+  .daily.fresh {
+    border-color: var(--sun-text);
+  }
+
+  .daily-number {
+    flex: none;
+    width: 48px;
+    height: 48px;
+    border-radius: 50%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    line-height: 1;
+    font-family: var(--serif);
+    font-weight: 700;
+    font-size: 1.2rem;
+    color: var(--on-accent);
+    background: radial-gradient(circle at 50% 35%, var(--sun), var(--dawn));
+  }
+
+  .daily-number small {
+    font-size: 0.6rem;
+    font-weight: 600;
+  }
+
+  .new {
+    margin-left: 8px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-family: var(--sans);
+    font-size: 0.72rem;
+    font-weight: 700;
+    vertical-align: 2px;
+    color: var(--on-accent);
+    background: var(--sun);
   }
 
   .modes {
@@ -176,12 +256,12 @@
 
   .mode:active {
     transform: scale(0.985);
-    background: rgba(251, 244, 234, 0.13);
+    background: var(--surface-hover);
   }
 
   @media (hover: hover) {
     .mode:hover {
-      background: rgba(251, 244, 234, 0.11);
+      background: var(--surface-hover);
     }
   }
 
@@ -204,7 +284,7 @@
 
   .record {
     font-size: 0.82rem;
-    color: var(--sun);
+    color: var(--sun-text);
   }
 
   .go {

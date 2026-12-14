@@ -12,6 +12,13 @@ Wordwake heißt „Wörter wecken“. Deshalb ist der Hintergrund ein Nachthimme
 
 Gesteuert wird das in `src/lib/sky.svelte.ts`, gezeichnet in `body::before` in `src/app.css`. Der obere Teil bleibt immer dunkel genug für helle Schrift.
 
+## Tag und Nacht
+
+Es gibt zwei Himmel: **Nacht** (dunkelblau, helle Schrift) und **Tag** (Morgenhimmel, dunkle Schrift). Bei „Tag“ wird aus einem diesigen Morgen ein klarer, blauer Tag mit warmem Horizont. Standard ist „wie das Gerät“, wählen lässt es sich unter „Verlauf, Sicherung & Info“.
+
+- **So funktioniert es:** `data-theme="light"` am `<html>` tauscht die Werte der Tokens (Block `:root[data-theme='light']` in `app.css`). Ein kleines Skript in `index.html` setzt es vor dem ersten Bild, sonst würde die Seite kurz dunkel aufblitzen. `src/lib/theme.ts` hält es danach aktuell.
+- **Regel:** Komponenten verwenden nur die Tokens nach Zweck (`--text`, `--sun-text`, `--field` …), nie feste Farben. Dann stimmen beide Himmel von selbst.
+
 ## Grundsätze
 
 1. **Ruhig, warm, freundlich.** Keine grellen Farben, kein Alarmrot, kein Druck. Fehler sind warm (`--warn`), nicht rot.
@@ -27,18 +34,32 @@ Gesteuert wird das in `src/lib/sky.svelte.ts`, gezeichnet in `body::before` in `
 | `--night`, `--night-2`, `--dusk` | Himmel, von oben nach unten |
 | `--sun` | Hauptaktion, Punkte, Rekorde, Fortschritt |
 | `--dawn` | Morgenrot, Symbolkacheln (Verlauf mit `--sun`), knappe Zeit |
-| `--paper` | Text, Eingabefeld |
+| `--paper` | helles Papierweiß: Schrift bei Nacht, Auswahl, Eingabefeld (über die Tokens unten) |
 | `--mist` | Nebentext, Hinweise, Neutrales |
 | `--faint`, `--line` | Flächen und Ränder von Karten und Chips |
 | `--ok` | Erfolgsmeldungen |
 | `--warn` | Fehler und Hinweise, die etwas brauchen |
 | `--tier-1` … `--tier-4` | Wie selten ein Wort ist: alltäglich → selten |
 
-Neue Farben nur als Token in `app.css`, nie direkt in einer Komponente.
+Dazu die Tokens nach Zweck, die zwischen Tag und Nacht wechseln:
+
+| Token | Wofür |
+| --- | --- |
+| `--text` | normale Schrift |
+| `--sun-text`, `--dawn-text` | Sonnen- und Morgenrot als Schriftfarbe (am Tag dunkler, damit lesbar) |
+| `--on-accent` | Schrift auf Sonne oder Morgenrot (Knöpfe, Symbolkacheln) |
+| `--field`, `--field-text`, `--field-placeholder` | Eingabefeld |
+| `--selected`, `--on-selected` | gewählte Option (Zeit pro Runde, Farben) |
+| `--surface-hover` | Karte unter dem Finger oder der Maus |
+| `--sheet`, `--shade` | Blatt über der Seite und der Schatten dahinter |
+| `--frost` | mattierter Streifen unter festen Knöpfen |
+| `--sky-1` … `--sky-3`, `--sky-1-lit` … | Himmel schlafend und wach, oben → Horizont |
+
+Neue Farben nur als Token in `app.css`, nie direkt in einer Komponente. Wenn eine Farbe neu dazukommt, braucht sie einen Wert für die Nacht und einen für den Tag.
 
 ## Schrift
 
-- **Serif** (`--serif`, auf Apple-Geräten New York, sonst Georgia): Überschriften, große Zahlen, Buchstaben im Spiel.
+- **Serif** (`--serif`): **Fraunces**, warm und ein wenig verspielt, mit weich gerundeten Enden (`'SOFT' 100`). Für Überschriften, große Zahlen und Buchstaben im Spiel. Mitgeliefert wird nur der lateinische Teil (62 KB, deckt Deutsch und „“ ab), der Service Worker hält ihn offline bereit. Bis er geladen ist, steht Georgia da.
 - **Sans** (`--sans`, die Systemschrift): alles andere.
 - **Größen:** Text 1rem; Nebentext 0.85–0.93rem; Überschriften 1.25–1.6rem; App-Titel 2.6rem; Punktzahl am Ende 5rem.
 
@@ -60,4 +81,4 @@ Die Momente: Chip erscheint (`.pop`), „+3“ steigt über der Punktzahl auf, B
 
 ## Prüfen
 
-Nach Änderungen an der Optik Screenshots auf Handygröße (390 × 844) ansehen: Startbildschirm, Spiel, Ergebnis und Abzeichen, einmal ohne gespielte Runden und einmal mit hohem Wachheitsgrad. Die Browser-Tests prüfen, dass die Tastatur nichts Wichtiges verdeckt (`tests/keyboard.spec.ts`).
+Nach Änderungen an der Optik Screenshots auf Handygröße (390 × 844) ansehen: Startbildschirm, Spiel, Ergebnis, Tagesrätsel und Abzeichen. Jeweils bei Nacht und bei Tag, einmal ohne gespielte Runden und einmal mit hohem Wachheitsgrad. Die Browser-Tests prüfen, dass die Tastatur nichts Wichtiges verdeckt (`tests/keyboard.spec.ts`).

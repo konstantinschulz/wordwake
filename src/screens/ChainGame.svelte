@@ -262,7 +262,7 @@
   .next strong {
     font-family: var(--serif);
     font-size: 2.2rem;
-    color: var(--sun);
+    color: var(--sun-text);
     overflow: hidden;
     text-overflow: ellipsis;
   }
@@ -317,7 +317,7 @@
     border-radius: 999px;
     font-size: 0.95rem;
     font-weight: 600;
-    color: var(--night);
+    color: var(--on-accent);
     background: var(--sun);
   }
 </style>

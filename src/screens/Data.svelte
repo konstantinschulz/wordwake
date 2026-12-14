@@ -4,6 +4,8 @@
   import { MODES } from '../lib/modes';
   import { disableReminders, enableReminders, PUSH_CONFIGURED, remindersSupported } from '../lib/notify';
   import { REMINDER_DAYS } from '../lib/reminder.js';
+  import Segmented from '../components/Segmented.svelte';
+  import { THEME_CHOICES } from '../lib/theme';
   import {
     exportFile,
     importFile,
@@ -125,6 +127,16 @@
       </p>
     </section>
   {/if}
+
+  <section>
+    <h2>Darstellung</h2>
+    <Segmented
+      label="Farben"
+      options={THEME_CHOICES}
+      value={saved.settings.theme ?? 'auto'}
+      onChange={(theme) => onChange({ ...saved, settings: { ...saved.settings, theme } })}
+    />
+  </section>
 
   <section>
     <h2>Erinnerung</h2>
@@ -360,7 +372,7 @@
   .pts {
     font-family: var(--serif);
     font-weight: 700;
-    color: var(--sun);
+    color: var(--sun-text);
     font-variant-numeric: lining-nums tabular-nums;
   }
 

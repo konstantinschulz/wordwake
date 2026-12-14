@@ -147,6 +147,28 @@ export async function newThemePuzzle(theme: ThemeId, exclude: Set<string>): Prom
   return puzzleFor({ ...answer, word: pick.word }, pick.hint);
 }
 
+export type DailyGuess = 'solved' | 'wrong' | 'length' | 'letters' | 'unknown' | 'again';
+
+/**
+ * A guess at the daily puzzle. Only real tries count as wrong: a word of the
+ * right length that fits the letters shown and that the dictionary knows.
+ * Anything else is sent back without cost (typo, wrong length …).
+ */
+export async function checkDailyGuess(
+  input: string,
+  answer: string,
+  shown: number[],
+  guesses: string[],
+): Promise<DailyGuess> {
+  const guess = normalize(input);
+  const word = answer.toLowerCase();
+  if (guess === word) return 'solved';
+  if ([...guess].length !== [...word].length) return 'length';
+  if (shown.some((i) => guess[i] !== word[i])) return 'letters';
+  if (guesses.some((g) => normalize(g) === guess)) return 'again';
+  return (await find(guess)) ? 'wrong' : 'unknown';
+}
+
 /** Points for a correct guess while `hidden` letters are still hidden. */
 export const tonguePoints = (hidden: number) => 1 + Math.floor(hidden / 2);
 

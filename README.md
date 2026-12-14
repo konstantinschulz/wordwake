@@ -4,6 +4,9 @@ Schnelle Wortspiele, die vergessene Wörter wieder wecken. Eine Progressive Web 
 
 ## Spielmodi
 
+- **Tagesrätsel**: Jeden Tag ein Wort, für alle dasselbe, ohne Zeitdruck. Der erste Buchstabe ist zu sehen. Weitere lassen sich aufdecken, und jeder falsche Versuch deckt einen auf. Je weniger Buchstaben man braucht, desto besser. Tippfehler, Wörter falscher Länge und unbekannte Wörter zählen nicht als Versuch. Das Ergebnis lässt sich teilen, ohne das Wort zu verraten (⬜ aufgedeckt, 🟧 ohne Hilfe erraten). Dazu kommen die Tage in Folge.
+  - **Ohne Server:** Das Datum wählt das Wort aus einer festen, von Hand ausgesuchten Liste (`src/lib/daily-words.ts`, 455 Wörter), ebenso die Reihenfolge der Buchstaben. So sind alle Ergebnisse eines Tages vergleichbar. Nr. 1 war der 15. Dezember 2026, der Tag wechselt um Mitternacht Ortszeit.
+  - **Wortliste:** Wörter nie umsortieren oder entfernen, sonst ändert sich das Rätsel vergangener Tage. Neue Wörter kommen ans Ende. Ein Test prüft, dass das Wörterbuch alle kennt.
 - **Anfangsbuchstabe**: In 30 Sekunden (einstellbar bis 120) möglichst viele Wörter mit einem Buchstaben (Ä/Ö/Ü zählen zu A/O/U).
 - **Wortanfang**: Dasselbe mit einer Silbe oder Lautgruppe („Sch…“, „ver…“, „Kr…“).
 - **Zungenspitze**: Ein geläufiges, aber nicht alltägliches Wort erscheint als Lückenwort, alle 2 Sekunden kommt ein Buchstabe dazu. Je früher man es errät, desto mehr Punkte (1 + halbe Zahl der noch verdeckten Buchstaben). Jedes andere Wort, das zu den sichtbaren Buchstaben passt, zählt auch. Etwa jedes fünfte Rätselwort ist eine Rolle gegen das Klischee: Pilotin, Ingenieurin, Bürgermeisterin, aber auch Erzieher oder Krankenpfleger (`ROLE_WORDS` in `src/lib/themes.ts`). Sie kommen mit einer kurzen Umschreibung, die mit „Sie …“ oder „Er …“ beginnt. So ist „Erzieher“ ein Mann in der Kita und keine männliche Form, die für alle steht. Sonst kommen Personen nur in der weiblichen Form vor: Männliche Personenwörter, zu denen es eine weibliche Form gibt (Fotograf, Bauarbeiter, Arzt), stellt die Zungenspitze nicht als Rätselwort. In den Themenrätseln stehen neutrale Wörter, wo alle gemeint sind (Fachkraft, Bezugsfachkraft, Bezugsperson). Als Startwort der Wortkette taugen Rollenwörter nicht, weil kaum ein Kompositum mit „Ingenieurin“ oder „Erzieher“ beginnt.
@@ -62,12 +65,14 @@ Zum Testen auf dem Smartphone im selben WLAN: `npm run dev -- --host`. Auf dem S
 
 ## Aufbau
 
-Das Aussehen (Himmel, der mit dem Spielen dämmert, Farben, Schrift, Bewegung) beschreibt [DESIGN.md](DESIGN.md).
+Das Aussehen (Himmel, der mit dem Spielen dämmert, Tag und Nacht, Farben, Schrift, Bewegung) beschreibt [DESIGN.md](DESIGN.md). Die Überschriften-Schrift Fraunces steht unter der SIL Open Font License (`public/licenses/Fraunces-OFL.txt`).
 
 - `src/screens/`: Bildschirme (Start, Ergebnis, Verlauf/Sicherung/Info) und je einer pro Spielart: `SearchGame` (Anfangsbuchstabe, Wortanfang), `TongueGame`, `ChainGame`. Svelte 5
 - `src/components/GameShell.svelte`: gemeinsamer Rahmen aller Spiele (Statuszeile, Zeitbalken, Hinweis, Rückmeldung, Eingabe). Alles, was beim Tippen sichtbar sein muss, gehört in den oberen Block.
 - `src/lib/clock.svelte.ts`: Countdown einer Runde
 - `src/lib/sky.svelte.ts`: wie hell der Himmel ist (Wachheitsgrad, Punkte der Runde)
+- `src/lib/theme.ts`: Tag oder Nacht (Wahl unter „Verlauf, Sicherung & Info“, sonst wie das Gerät)
+- `src/lib/daily.ts`, `src/screens/DailyGame.svelte`: das Tagesrätsel
 - `src/components/ModeIcon.svelte`: Symbole der Spiele auf dem Startbildschirm
 - `src/lib/puzzles.ts`: Logik von Zungenspitze und Wortkette
 - `src/lib/dictionary.ts`: Wörterbuch laden (pro Anfangsbuchstabe), Wörter prüfen, Komposita zerlegen, Vorschläge

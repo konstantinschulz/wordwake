@@ -2,6 +2,8 @@
 // import write and read the same object as a JSON file, as a backup in case
 // iOS clears website data.
 
+import type { ThemeChoice } from './theme';
+import type { DailyState } from './daily';
 import { normalize } from './dictionary';
 import type { FoundWord, ModeId } from './modes';
 
@@ -24,6 +26,8 @@ export interface Settings {
   seconds: number;
   /** One gentle reminder after a few days without a round (see notify.ts). */
   reminders?: boolean;
+  /** Night or day colours; "auto" (the default) follows the device. */
+  theme?: ThemeChoice;
 }
 
 export interface SavedState {
@@ -43,6 +47,8 @@ export interface SavedState {
   blockedWords?: Record<string, string>;
   /** Problems the player noted for the developer, not sent yet. */
   reports?: Report[];
+  /** The daily puzzles, by day ("2026-12-15"). */
+  daily?: Record<string, DailyState>;
 }
 
 export type ReportReason = 'no-word' | 'name' | 'offensive' | 'wrong-link' | 'other';
@@ -164,9 +170,11 @@ export async function importFile(file: File, state: SavedState): Promise<{ state
   const fresh = parsed.rounds.filter((r) => !known.has(r.id));
   const rounds = [...state.rounds, ...fresh].sort((a, b) => a.date.localeCompare(b.date));
   const ownWords = { ...parsed.ownWords, ...state.ownWords };
+  // Daily puzzles: what this device has wins, so a backup cannot reopen one.
+  const daily = { ...parsed.daily, ...state.daily };
   const blockedWords = { ...parsed.blockedWords, ...state.blockedWords };
   const reportKey = (r: Report) => `${r.date} ${r.word}`;
   const ownReports = new Set((state.reports ?? []).map(reportKey));
   const reports = [...(state.reports ?? []), ...(parsed.reports ?? []).filter((r) => !ownReports.has(reportKey(r)))];
-  return { state: { ...state, rounds, ownWords, blockedWords, reports }, added: fresh.length };
+  return { state: { ...state, rounds, ownWords, blockedWords, reports, daily }, added: fresh.length };
 }

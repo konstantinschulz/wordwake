@@ -3,6 +3,21 @@
  * the tokens below are the only colours, sizes and timings to use.
  */
 
+/*
+ * Fraunces (SIL Open Font License, public/licenses/Fraunces-OFL.txt): warm,
+ * a little playful, with soft rounded ends. Only the Latin part (all of German
+ * and „“), 62 KB, bundled with the app so it works offline.
+ */
+@font-face {
+  font-family: 'Fraunces';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url('./assets/fonts/fraunces-latin-soft-normal.woff2') format('woff2-variations');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
 /* How light the sky is (src/lib/sky.ts): registered, so changes fade. */
 @property --level {
   syntax: '<number>';
@@ -35,7 +50,35 @@
   --tier-3: #f6b25e;
   --tier-4: #e0785a;
 
-  --serif: ui-serif, 'New York', Georgia, 'Times New Roman', serif;
+  /* What the colours are for: these change between night and day. */
+  --text: var(--paper);
+  /* Sun and dawn as text colours (on the sky); as backgrounds, --sun and --dawn. */
+  --sun-text: var(--sun);
+  --dawn-text: var(--dawn);
+  /* Text on a --sun or --dawn background. */
+  --on-accent: var(--night);
+  --surface-hover: rgba(251, 244, 234, 0.12);
+  /* The input field. */
+  --field: rgba(251, 244, 234, 0.95);
+  --field-text: var(--night);
+  --field-placeholder: #8a8aa3;
+  /* A chosen option in a row of options (Zeit pro Runde). */
+  --selected: var(--paper);
+  --on-selected: var(--night);
+  /* A sheet over the page, and the shade behind it. */
+  --sheet: var(--night-2);
+  --shade: rgba(10, 14, 32, 0.6);
+  /* Frosted strip under buttons that stay at the bottom. */
+  --frost: rgb(31 42 82 / 0.45);
+  /* The sky: plain (asleep) and lit (awake), top, middle, horizon. */
+  --sky-1: var(--night);
+  --sky-2: var(--night-2);
+  --sky-3: var(--dusk);
+  --sky-1-lit: #34497f;
+  --sky-2-lit: #4b5592;
+  --sky-3-lit: #7a5f8c;
+
+  --serif: 'Fraunces', ui-serif, 'New York', Georgia, 'Times New Roman', serif;
   --sans: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --radius: 16px;
   --radius-small: 10px;
@@ -49,13 +92,51 @@
   font-family: var(--sans);
   /* The serif (Georgia) uses old-style figures by default: "0" looks too small. */
   font-variant-numeric: lining-nums;
-  color: var(--paper);
-  background: var(--night);
+  /* Fraunces: rounded ends (the system font ignores this). */
+  font-variation-settings: 'SOFT' 100;
+  color: var(--text);
+  background: var(--sky-1);
   -webkit-text-size-adjust: 100%;
   -webkit-tap-highlight-color: transparent;
   transition:
     --level 1.6s ease,
     --boost 1s ease;
+}
+
+/*
+ * Day: the same sky in daylight, from a misty morning to a clear day, with
+ * dark text. Chosen under "Verlauf, Sicherung & Info" (or by the device);
+ * index.html and src/lib/theme.ts set data-theme.
+ */
+:root[data-theme='light'] {
+  --mist: #4f5878;
+  --faint: rgb(255 255 255 / 0.55);
+  --line: rgb(31 42 82 / 0.14);
+  --ok: #23774a;
+  --warn: #b14a2b;
+  --tier-1: #5b6385;
+  --tier-2: #2a6fa8;
+  --tier-3: #a5560b;
+  --tier-4: #b5462a;
+
+  --text: var(--night);
+  --sun-text: #a5560b;
+  --dawn-text: #b5462a;
+  --surface-hover: rgb(255 255 255 / 0.8);
+  --field: #fff;
+  --selected: var(--night);
+  --on-selected: var(--paper);
+  --sheet: #f8f5ef;
+  --shade: rgb(31 42 82 / 0.35);
+  --frost: rgb(255 255 255 / 0.5);
+  --sky-1: #d9dfec;
+  --sky-2: #e8e8f1;
+  --sky-3: #f3e4e1;
+  --sky-1-lit: #b6d6f7;
+  --sky-2-lit: #e0edfb;
+  --sky-3-lit: #fde0c2;
+
+  color-scheme: light;
 }
 
 * {
@@ -96,9 +177,9 @@ body::before {
     radial-gradient(120% 60% at 50% 115%, rgb(224 120 90 / calc(0.32 + var(--light) * 0.18)), transparent 70%),
     linear-gradient(
       180deg,
-      color-mix(in oklab, var(--night), #34497f calc(var(--light) * 70%)) 0%,
-      color-mix(in oklab, var(--night-2), #4b5592 calc(var(--light) * 65%)) 55%,
-      color-mix(in oklab, var(--dusk), #7a5f8c calc(var(--light) * 60%)) 100%
+      color-mix(in oklab, var(--sky-1), var(--sky-1-lit) calc(var(--light) * 70%)) 0%,
+      color-mix(in oklab, var(--sky-2), var(--sky-2-lit) calc(var(--light) * 65%)) 55%,
+      color-mix(in oklab, var(--sky-3), var(--sky-3-lit) calc(var(--light) * 60%)) 100%
     );
 }
 
@@ -146,7 +227,7 @@ button:disabled {
   font-weight: 650;
   font-size: 1.05rem;
   background: var(--sun);
-  color: var(--night);
+  color: var(--on-accent);
   transition: transform 0.12s ease, filter 0.12s ease;
 }
 
@@ -157,7 +238,7 @@ button:disabled {
 
 .btn.ghost {
   background: var(--faint);
-  color: var(--paper);
+  color: var(--text);
   box-shadow: inset 0 0 0 1px var(--line);
 }
 
@@ -249,7 +330,7 @@ button:disabled {
 }
 
 .chip.invented small {
-  color: var(--sun);
+  color: var(--sun-text);
 }
 
 .chip.missed {

@@ -44,7 +44,7 @@
     border-radius: 13px;
     display: grid;
     place-items: center;
-    color: var(--night);
+    color: var(--on-accent);
     background: linear-gradient(160deg, var(--sun), var(--dawn));
   }
 

@@ -417,7 +417,7 @@
     font-family: var(--serif);
     font-size: 5rem;
     line-height: 1;
-    color: var(--sun);
+    color: var(--sun-text);
   }
 
   .breakdown span + span::before {
@@ -426,7 +426,7 @@
   }
 
   .record {
-    color: var(--sun);
+    color: var(--sun-text);
     font-weight: 700;
   }
 
@@ -434,7 +434,7 @@
   .tier-2 { color: var(--tier-2); }
   .tier-3 { color: var(--tier-3); }
   .tier-4 { color: var(--tier-4); }
-  .chip { color: var(--paper); }
+  .chip { color: var(--text); }
 
   h2 {
     font-size: 1.25rem;
@@ -448,7 +448,7 @@
 
   .open {
     font-family: var(--serif);
-    color: var(--sun);
+    color: var(--sun-text);
   }
 
   .chip.unknown {
@@ -457,7 +457,7 @@
   }
 
   .chip.unknown small {
-    color: var(--sun);
+    color: var(--sun-text);
   }
 
   .chip.manual small {
@@ -470,7 +470,7 @@
     flex-direction: column;
     gap: 10px;
     padding: 14px 16px;
-    border-color: var(--sun);
+    border-color: var(--sun-text);
   }
 
   .gains p {
@@ -570,7 +570,7 @@
     position: absolute;
     z-index: -1;
     inset: -28px -18px calc(-1 * max(env(safe-area-inset-bottom), 18px));
-    background: rgb(31 42 82 / 0.45);
+    background: var(--frost);
     backdrop-filter: blur(10px);
     -webkit-backdrop-filter: blur(10px);
     mask-image: linear-gradient(to bottom, transparent, #000 40%);

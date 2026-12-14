@@ -6,8 +6,10 @@
   import Result from './screens/Result.svelte';
   import Data from './screens/Data.svelte';
   import Badges from './screens/Badges.svelte';
+  import DailyGame from './screens/DailyGame.svelte';
   import { gains, wakefulness, type Gains } from './lib/progress';
   import { setSky, sky, skyLevel } from './lib/sky.svelte';
+  import { applyTheme } from './lib/theme';
   import { shareReminderState } from './lib/notify';
   import { sendReports, type SendResult } from './lib/feedback';
   import {
@@ -28,7 +30,8 @@
     | { name: 'game'; mode: ModeId; key: number }
     | { name: 'result'; round: Round; previousBest: number; gained: Gains }
     | { name: 'data' }
-    | { name: 'badges' };
+    | { name: 'badges' }
+    | { name: 'daily' };
 
   let saved: SavedState = $state(load());
   let screen: Screen = $state({ name: 'home' });
@@ -50,9 +53,20 @@
     screen = { name: 'result', round, previousBest, gained: gains(before, saved) };
   }
 
+  // A new screen starts at the top, not where the last one was scrolled to.
+  // (Only when the screen changes: confirming a word on the result replaces `screen` too.)
+  const screenName = $derived(screen.name);
+  $effect(() => {
+    void screenName;
+    window.scrollTo(0, 0);
+  });
+
+  // Night or day, as chosen (or as the device has it).
+  $effect(() => applyTheme(saved.settings.theme ?? 'auto'));
+
   // The sky dawns with the wake level, and during a round and on its result with the points.
   $effect(() => {
-    const inRound = screen.name === 'game' || screen.name === 'result';
+    const inRound = screen.name === 'game' || screen.name === 'result' || screen.name === 'daily';
     setSky(skyLevel(wakefulness(saved.rounds)), inRound ? sky.boost : 0);
   });
 
@@ -104,6 +118,10 @@
     onPlay={play}
     onData={() => (screen = { name: 'data' })}
     onBadges={() => (screen = { name: 'badges' })}
+    onDaily={() => {
+      sky.boost = 0;
+      screen = { name: 'daily' };
+    }}
   />
 {:else if screen.name === 'game'}
   {#key screen.key}
@@ -153,6 +171,12 @@
     onSend={send}
     onAgain={() => screen.name === 'result' && play(screen.round.mode)}
     onHome={home}
+  />
+{:else if screen.name === 'daily'}
+  <DailyGame
+    daily={saved.daily ?? {}}
+    onChange={(key, state) => update({ ...saved, daily: { ...saved.daily, [key]: state } })}
+    onClose={home}
   />
 {:else if screen.name === 'badges'}
   <Badges {saved} onBack={home} />

@@ -77,12 +77,12 @@
     padding: 20px 20px 16px;
     border: 1px solid var(--line);
     border-radius: 20px;
-    background: var(--night-2);
-    color: var(--paper);
+    background: var(--sheet);
+    color: var(--text);
   }
 
   .sheet::backdrop {
-    background: rgba(10, 14, 32, 0.6);
+    background: var(--shade);
   }
 
   h2 {
@@ -124,8 +124,8 @@
   }
 
   .reasons .active {
-    background: var(--paper);
-    color: var(--night);
+    background: var(--selected);
+    color: var(--on-selected);
   }
 
   .note {
@@ -138,7 +138,7 @@
   textarea {
     font: inherit;
     font-size: 1rem; /* no zoom on iOS */
-    color: var(--paper);
+    color: var(--text);
     background: var(--faint);
     border: 1px solid var(--line);
     border-radius: 12px;

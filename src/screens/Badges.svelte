@@ -151,7 +151,7 @@
   }
 
   .badges li.earned {
-    border-color: var(--sun);
+    border-color: var(--sun-text);
   }
 
   .badges li.earned .emoji {
