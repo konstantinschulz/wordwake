@@ -120,8 +120,18 @@ test('Eine Push-Nachricht vom Erinnerungsdienst (ohne Inhalt) zeigt einen Witz',
   await page.evaluate(() => navigator.serviceWorker.ready);
   // The push server decides when; the service worker only picks the joke.
   const { cdp, registrationId } = await serviceWorker(page);
-  await cdp.send('ServiceWorker.deliverPushMessage', { origin: new URL(page.url()).origin, registrationId, data: '' });
-  await expect.poll(() => shown(page)).toHaveLength(1);
+  const push = () => cdp.send('ServiceWorker.deliverPushMessage', { origin: new URL(page.url()).origin, registrationId, data: '' });
+  // On a busy test machine a push can get lost before the worker is up: send it again
+  // (same tag: a second one replaces the first, it does not add to it).
+  await expect
+    .poll(
+      async () => {
+        if ((await shown(page)).length === 0) await push();
+        return shown(page);
+      },
+      { timeout: 15_000 },
+    )
+    .toHaveLength(1);
   const [text] = await shown(page);
   expect(text).not.toMatch(/vermiss|traurig|schade/i);
 });

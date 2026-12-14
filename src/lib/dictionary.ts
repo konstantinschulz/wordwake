@@ -11,7 +11,10 @@ export interface Entry {
   hidden?: true;
   /** Tier 4, but still used: at least twice in the subtitles (Klinkenputzer). */
   inUse?: true;
-  /** Marked rare, old or regional in Wiktionary (Mauermann: "selten: Maurer"). */
+  /**
+   * Marked rare, old or regional in Wiktionary (Mauermann: "selten: Maurer";
+   * Rodel: "Bayern, Österreich"): never suggested, but counts when typed.
+   */
   rare?: true;
   /**
    * A noun Wiktionary has no entry for: a name (Pollack) or an inflected form
@@ -343,7 +346,8 @@ export async function suggestions(prefix: string, exclude: Set<string>, count = 
   const preferred: Entry[] = [];
   const rest: Entry[] = [];
   for (const e of entries) {
-    if ((e.tier !== 2 && e.tier !== 3) || e.hidden) continue;
+    // Not marked ones: rare, old or regional (Rodel); they still count when typed.
+    if ((e.tier !== 2 && e.tier !== 3) || e.hidden || e.rare) continue;
     const lower = e.word.toLowerCase();
     if (lower.length < 4 || !matches(lower) || exclude.has(lower)) continue;
     (isBaseForm(e.word, byLower) ? preferred : rest).push(e);

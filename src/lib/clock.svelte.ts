@@ -22,6 +22,8 @@ export class RoundClock {
   #endAt = 0;
   #timer: ReturnType<typeof setInterval> | undefined;
   #onEnd: () => void;
+  /** The round's screen is gone: nothing may start the time again (a late resume() of a cancelled round). */
+  #disposed = false;
 
   constructor(seconds: number, onEnd: () => void) {
     this.total = seconds * 1000;
@@ -50,7 +52,7 @@ export class RoundClock {
   }
 
   start() {
-    if (this.phase !== 'ready') return;
+    if (this.phase !== 'ready' || this.#disposed) return;
     this.phase = 'running';
     this.#run();
   }
@@ -64,7 +66,7 @@ export class RoundClock {
   }
 
   resume() {
-    if (this.phase !== 'running' || !this.paused) return;
+    if (this.phase !== 'running' || !this.paused || this.#disposed) return;
     this.paused = false;
     this.#run();
   }
@@ -78,7 +80,7 @@ export class RoundClock {
   }
 
   finish() {
-    if (this.phase === 'done') return;
+    if (this.phase === 'done' || this.#disposed) return;
     this.phase = 'done';
     this.paused = false;
     clearInterval(this.#timer);
@@ -86,6 +88,7 @@ export class RoundClock {
   }
 
   dispose() {
+    this.#disposed = true;
     clearInterval(this.#timer);
   }
 }

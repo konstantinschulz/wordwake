@@ -13,6 +13,7 @@
   import Segmented from './Segmented.svelte';
   import { DURATIONS } from '../lib/storage';
   import { sky, skyBoost } from '../lib/sky.svelte';
+  import { blockBack } from '../lib/screen-history';
 
   interface Props {
     clock: RoundClock;
@@ -120,11 +121,54 @@
 
   // Mid-round, the next task can load too (Neuer Anfang): the time holds
   // until it is on screen, as at the start.
+  // The same while the player is asked whether to leave (see below).
   $effect(() => {
     if (clock.phase !== 'running') return;
-    if (waiting) clock.pause();
-    else if (clock.paused) void whenPainted(() => !waiting && clock.resume());
+    if (waiting || asking || leaving) clock.pause();
+    else if (clock.paused) void whenPainted(() => !waiting && !asking && !leaving && clock.resume());
   });
+
+  // A back gesture mid-round is easily made by mistake: it asks first, and
+  // the time stands meanwhile. Back again (or Escape) means "Weiterspielen";
+  // only the button leaves. Before the start and after the end, back just goes back.
+  let asking = $state(false);
+  /** On the way out: the time must not run again. */
+  let leaving = $state(false);
+  let askDialog: HTMLDialogElement;
+  let unblock: ((stepBack?: boolean) => void) | undefined;
+
+  $effect(() => {
+    if (clock.phase !== 'running') return;
+    unblock = blockBack(() => {
+      if (asking) stay();
+      else asking = true;
+    });
+    return () => {
+      unblock?.();
+      unblock = undefined;
+    };
+  });
+
+  $effect(() => {
+    if (asking && !askDialog.open) askDialog.showModal();
+  });
+
+  /** "Weiterspielen". Not left to the dialog's close event: that comes a moment later, after a quick next gesture. */
+  function stay() {
+    asking = false;
+    askDialog.close();
+  }
+
+  /** ✕ or "Runde abbrechen": out of the round, without a question. */
+  function cancel() {
+    leaving = true;
+    clock.pause();
+    unblock?.(false); // leaving steps past the guard entry anyway
+    unblock = undefined;
+    if (askDialog.open) askDialog.close();
+    asking = false;
+    onCancel();
+  }
 
   /** After Svelte updated the page and the browser painted it. */
   async function whenPainted(then: () => void) {
@@ -159,7 +203,7 @@
 
 <main class:urgent={clock.urgent && !untimed} class:large>
   <div class="status">
-    <button class="close" aria-label="Runde abbrechen" onclick={onCancel}>✕</button>
+    <button class="close" aria-label="Runde abbrechen" onclick={cancel}>✕</button>
     <div class="prompt" class:long={prompt.length > 2} data-testid="prompt">{prompt}</div>
     {#if !untimed}
       <div class="time" data-testid="time" aria-label="{clock.secondsLeft} Sekunden übrig">
@@ -236,7 +280,7 @@
   {:else}
     <div class="body">
       {#if pending}<p class="muted" data-testid="loading">Einen Moment, das erste Wort kommt gleich …</p>
-      {:else if clock.paused}<p class="muted" data-testid="loading">Die Zeit steht, bis das neue Wort da ist …</p>{/if}
+      {:else if clock.paused && !asking}<p class="muted" data-testid="loading">Die Zeit steht, bis das neue Wort da ist …</p>{/if}
       {@render children()}
       {#if clock.phase === 'running'}
         <div class="actions">
@@ -248,7 +292,49 @@
   {/if}
 </main>
 
+<dialog bind:this={askDialog} class="ask" aria-labelledby="ask-title" onclose={() => (asking = false)} data-testid="ask-leave">
+  <h2 id="ask-title">Runde abbrechen?</h2>
+  <p class="muted">
+    Die Zeit steht, solange du überlegst. Eine abgebrochene Runde zählt nicht{score > 0
+      ? ` – auch nicht deine ${score} ${score === 1 ? 'Punkt' : 'Punkte'}`
+      : ''}.
+  </p>
+  <div class="ask-actions">
+    <button class="btn" onclick={stay}>Weiterspielen</button>
+    <button class="btn ghost" onclick={cancel}>Runde abbrechen</button>
+  </div>
+</dialog>
+
 <style>
+  .ask {
+    width: min(420px, calc(100vw - 24px));
+    margin: auto;
+    padding: 20px 20px 16px;
+    border: 1px solid var(--line);
+    border-radius: 20px;
+    background: var(--sheet);
+    color: var(--text);
+  }
+
+  .ask::backdrop {
+    background: var(--shade);
+  }
+
+  .ask h2 {
+    font-size: 1.4rem;
+  }
+
+  .ask p {
+    margin: 8px 0 16px;
+    line-height: 1.4;
+  }
+
+  .ask-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
   /*
    * Fixed to the visible part of the screen: --vv-top and --vv-height follow
    * window.visualViewport (see main.ts). On iOS the keyboard does not shrink

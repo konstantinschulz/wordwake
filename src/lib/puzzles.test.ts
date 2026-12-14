@@ -391,6 +391,31 @@ describe('Sperrliste', () => {
   });
 });
 
+describe('Regionale Wörter', () => {
+  // Wiktionary labels their main meaning with regions only (Rodel: "Bayern, Österreich").
+  const REGIONAL = ['Rodel', 'Rodeln', 'Semmel', 'Bussi', 'Gockel', 'Brotzeit', 'Kassa'];
+
+  it('zählen beim Tippen, werden aber nie vorgeschlagen', async () => {
+    for (const word of REGIONAL) {
+      expect((await lookup(word)).status, word).toBe('word');
+      expect((await find(word.toLowerCase()))?.rare, word).toBe(true);
+    }
+    for (let i = 0; i < 30; i++) {
+      for (const prefix of ['rod', 'sem', 'bus', 'goc']) {
+        for (const e of await suggestions(prefix, new Set())) expect(e.rare, e.word).toBeUndefined();
+      }
+    }
+    for (let i = 0; i < 200; i++) expect((await newTonguePuzzle(new Set())).answer.rare).toBeUndefined();
+  });
+
+  it('nur wenn sie bloß regional sind: was überall gängig ist, bleibt ein Vorschlag', async () => {
+    // Everyday or common (Brötchen, Metzger), or labelled "besonders"/"tendenziell mehr" (Knödel, Zehe).
+    for (const word of ['Brötchen', 'Metzger', 'Januar', 'Knödel', 'Zehe', 'Aubergine']) {
+      expect((await find(word.toLowerCase()))?.rare, word).toBeUndefined();
+    }
+  });
+});
+
 describe('Sackgassen', () => {
   it('erkennt, wenn nichts Geläufiges weiterführt', async () => {
     const { isDeadEnd } = await import('./puzzles');

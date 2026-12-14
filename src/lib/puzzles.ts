@@ -88,6 +88,7 @@ function tongueCandidates(letter: string): Promise<Entry[]> {
         (e) =>
           (e.tier === 2 || e.tier === 3) &&
           !e.hidden &&
+          !e.rare &&
           !e.jargon &&
           e.word.length >= 5 &&
           e.word.length <= 12 &&

@@ -19,8 +19,10 @@ where t[i] is the rarity tier of w[i]:
 h lists the indices of words on tools/blocklist.txt (valid when typed, but
 never shown by the app on its own), s the tier-4 words that the subtitles
 still use (at least twice: Klinkenputzer, not Mauermann), r the words
-Wiktionary marks as rare, old or regional ("selten: Maurer"); the app only
-suggests words that are neither unused nor marked. x lists the nouns the app
+Wiktionary marks as rare, old or regional: tier 4 with "selten: Maurer" and the
+like, tier 3 and 4 whose main meaning is used only in some regions (Rodel:
+"Bayern, Österreich"; see is_regional). The app only suggests words that are
+neither unused nor marked; marked ones still count when typed. x lists the nouns the app
 might suggest that Wiktionary has no entry for (names like Pollack, inflected
 forms like Bankkonten): the word chain does not suggest them. a lists attested compounds: lower-case
 words that are not in the word list but occur at least twice in the subtitle
@@ -371,6 +373,10 @@ def word_structure(words_path: Path, dump: Path) -> dict[str, dict[str, object]]
     # Words Wiktionary marks as rare, old or regional, with all their forms.
     rare = set(data["rare"])
     out["r"] = {form for form, lemma in data["forms"].items() if lemma in rare} | rare
+    # Words whose main meaning is used only in some regions (Rodel: "Bayern, Österreich"),
+    # with all their forms. Unlike "r", they count for uncommon words too (tier 3).
+    regional = {title.lower() for title, meanings in data["meanings"].items() if is_regional(meanings)}
+    out["regional"] = {form for form, lemma in data["forms"].items() if lemma in regional} | regional
     # Only names, with their genitive (Merkels), as spelled; not words that are
     # also names (Wagner: the noun's forms come from its own noun section).
     names = set(data["names"]) | {n + "s" for n in data["names"]}
@@ -594,6 +600,35 @@ JARGON_FIELDS = {
 JARGON_ENDING = re.compile(r"(ose|itis|ämie|om|ektomie|pathie|algie|urie|plegie)$")
 
 
+# Regions a meaning can be labelled with: the word is not used everywhere (Rodel:
+# "Bayern, Österreich"; Semmel, Bussi, Kassa, Töff).
+REGION = re.compile(
+    r"\b(regional|landschaftlich|mundartlich|dialektal"
+    r"|(?:nord|süd|mittel|ost|west|nordost|nordwest|südost|südwest|ostmittel|westmittel|nieder|ober)deutsch"
+    r"|(?:Nord|Süd|Mittel|Ost|West|Südwest|Nordost)deutschland"
+    r"|Österreich|(?:ost|west)?österreichisch|(?:West|Ost)österreich|Schweiz|schweizerisch"
+    r"|Bayern|bay(?:e)?risch|bairisch|schwäbisch|alemannisch|fränkisch|badisch|pfälzisch|hessisch"
+    r"|(?:ober)?sächsisch|thüringisch|berlinisch|Berlin|rheinisch|Rheinland|westfälisch|erzgebirgisch"
+    r"|Südtirol|Liechtenstein|Luxemburg|Belgien|Elsass|Namibia|Ruhrgebiet|Tirol|Wien|wienerisch|Vorarlberg"
+    r"|Kärnten|Steiermark|Schwaben|Franken|Sachsen|Hamburg|hamburgisch|Ostfriesland|ostfriesisch"
+    r"|schlesisch|ostpreußisch|kölsch|Köln)\b"
+)
+# But not where the label says the word is also, or mostly, used elsewhere:
+# "besonders süddeutsch" (Knödel, Eck), "Deutschland, Schweiz" (Aubergine),
+# "tendenziell mehr mittel- und süddeutsch" (Zehe), "sonst veraltet".
+WIDELY = re.compile(
+    r"\b(besonders|vor allem|vorwiegend|überwiegend|hauptsächlich|meist|tendenziell|mehr|überregional"
+    r"|auch|sonst|außer|außerhalb|nicht|Deutschland|bundesdeutsch|gemeindeutsch|allgemein|standardsprachlich)\b"
+)
+
+
+def is_regional(meanings: list[str]) -> bool:
+    """A word whose main meaning is labelled with regions only: Rodel ("Bayern,
+    Österreich"), Semmel; not Knödel ("besonders süddeutsch") or Aubergine."""
+    label = re.match(r"([^:]{1,90}):", meanings[0]) if meanings else None
+    return bool(label and REGION.search(label.group(1)) and not WIDELY.search(label.group(1)))
+
+
 def is_jargon(word: str, meanings: list[str], classical: set[str]) -> bool:
     """An uncommon word whose main meaning is labelled with a jargon field, of Greek or
     Latin origin or with a medical ending: Anamnese, Amyloidose; not Verstauchung."""
@@ -687,17 +722,22 @@ def main() -> None:
             if buckets[letter][word] == 4 and key in in_subtitles:
                 in_use.append(len(words))
             # Only for rare words: a common one is a fine suggestion even if one of its
-            # meanings is marked (Herde, Willen).
-            if buckets[letter][word] == 4 and key in structure["r"]:
+            # meanings is marked (Herde, Willen). Regional ones (Rodel) from tier 3 on:
+            # everyday and common words are known everywhere (Brötchen, Metzger).
+            tier = buckets[letter][word]
+            marked = (tier == 4 and key in structure["r"]) or (tier >= 3 and key in structure["regional"])
+            if marked:
                 rare.append(len(words))
             # Nouns the app might suggest, but that Wiktionary has no entry for.
             if word[0].isupper() and (buckets[letter][word] <= 3 or key in in_subtitles) and key not in lemmas:
                 unlisted.append(len(words))
             # Rare words the app may show get their meaning (Quacksalber), common ones
             # do not need it. Inflected forms find theirs through their lemma (l).
-            tier = buckets[letter][word]
-            suggestible = key not in blocked_exact and not key.startswith(blocked_prefixes) and (
-                tier == 3 or (tier == 4 and key in in_subtitles and key not in structure["r"])
+            suggestible = (
+                key not in blocked_exact
+                and not key.startswith(blocked_prefixes)
+                and not marked
+                and (tier == 3 or (tier == 4 and key in in_subtitles))
             )
             if suggestible and word in structure["meanings"]:
                 meanings[key] = structure["meanings"][word]

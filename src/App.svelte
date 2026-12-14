@@ -30,6 +30,7 @@
   import { dayKey } from './lib/daily';
   import { rareShare } from './lib/difficulty';
   import { dueReviews, updateReviews, type ReviewUpdate } from './lib/review';
+  import { ScreenHistory } from './lib/screen-history';
 
   type Screen =
     | { name: 'home' }
@@ -38,11 +39,14 @@
     | { name: 'data' }
     | { name: 'badges' }
     | { name: 'daily' }
-    | { name: 'about'; from: 'home' | 'data' }
-    | { name: 'privacy'; from: 'home' | 'data' };
+    | { name: 'about' }
+    | { name: 'privacy' };
 
   let saved: SavedState = $state(load());
   let screen: Screen = $state({ name: 'home' });
+
+  // Screens are browser history entries: the phone's back button goes back through them.
+  const nav = new ScreenHistory<Screen>({ name: 'home' }, (next) => (screen = next));
 
   // Saving failed (storage full or blocked): a notice on every screen until it works again.
   let saveFailed = $state(false);
@@ -54,15 +58,20 @@
 
   function play(mode: ModeId) {
     sky.boost = 0;
-    screen = { name: 'game', mode, key: Date.now() };
+    const game: Screen = { name: 'game', mode, key: Date.now() };
+    // Again after a result: the new round takes the result's place.
+    if (screen.name === 'result') nav.replace(game);
+    else nav.open(game);
   }
 
   function finish(round: Round) {
+    // Only from the round on screen: a cancelled round that ends late (async) must not show up on the start.
+    if (screen.name !== 'game') return;
     const previousBest = best(saved, round.mode, round.seconds);
     const before = saved;
     const waking = updateReviews(saved.review, round, dayKey(new Date(round.date)));
     update({ ...saved, rounds: [...saved.rounds, round], review: waking.reviews });
-    screen = { name: 'result', round, previousBest, gained: gains(before, saved), waking };
+    nav.replace({ name: 'result', round, previousBest, gained: gains(before, saved), waking });
     void keepData().catch(() => undefined);
   }
 
@@ -92,7 +101,7 @@
   function changeRound(round: Round, word: string, add: boolean) {
     const next = setOwnWord(saved, word, add);
     update({ ...next, rounds: next.rounds.map((r) => (r.id === round.id ? round : r)) });
-    if (screen.name === 'result') screen = { ...screen, round };
+    if (screen.name === 'result') nav.replace({ ...screen, round });
   }
 
   /** The player blocked or unblocked a word; `round` is the round without it, if it counted there. */
@@ -100,7 +109,7 @@
     let next = setBlockedWord(saved, word, blocking);
     if (round) next = { ...next, rounds: next.rounds.map((r) => (r.id === round.id ? round : r)) };
     update(next);
-    if (round && screen.name === 'result') screen = { ...screen, round };
+    if (round && screen.name === 'result') nav.replace({ ...screen, round });
   }
 
   function report(entry: Report) {
@@ -120,16 +129,19 @@
     update({ ...saved, settings: { ...saved.settings, seconds } });
   }
 
+  /** Back to the start, past every screen opened since (as far back as the back button would go). */
   function home() {
-    screen = { name: 'home' };
+    nav.home();
   }
+
+  const back = () => nav.back();
 </script>
 
 {#if saveFailed}
   <p class="notice warn save-failed" role="alert" data-testid="save-failed">
     Speichern hat gerade nicht geklappt – der Speicher ist voll oder gesperrt. Sichere deinen Verlauf, damit nichts verloren
     geht.
-    {#if screen.name !== 'data'}<button class="link" onclick={() => (screen = { name: 'data' })}>Jetzt sichern</button>{/if}
+    {#if screen.name !== 'data'}<button class="link" onclick={() => nav.open({ name: 'data' })}>Jetzt sichern</button>{/if}
   </p>
 {/if}
 
@@ -137,13 +149,13 @@
   <Home
     {saved}
     onPlay={play}
-    onData={() => (screen = { name: 'data' })}
-    onBadges={() => (screen = { name: 'badges' })}
-    onAbout={() => (screen = { name: 'about', from: 'home' })}
-    onPrivacy={() => (screen = { name: 'privacy', from: 'home' })}
+    onData={() => nav.open({ name: 'data' })}
+    onBadges={() => nav.open({ name: 'badges' })}
+    onAbout={() => nav.open({ name: 'about' })}
+    onPrivacy={() => nav.open({ name: 'privacy' })}
     onDaily={() => {
       sky.boost = 0;
-      screen = { name: 'daily' };
+      nav.open({ name: 'daily' });
     }}
   />
 {:else if screen.name === 'game'}
@@ -214,14 +226,14 @@
     onClose={home}
   />
 {:else if screen.name === 'about'}
-  <About onBack={() => (screen = screen.name === 'about' && screen.from === 'data' ? { name: 'data' } : { name: 'home' })} />
+  <About onBack={back} />
 {:else if screen.name === 'privacy'}
-  <Privacy onBack={() => (screen = screen.name === 'privacy' && screen.from === 'data' ? { name: 'data' } : { name: 'home' })} />
+  <Privacy onBack={back} />
 {:else if screen.name === 'badges'}
-  <Badges {saved} onBack={home} />
+  <Badges {saved} onBack={back} />
 {:else}
-  <Data {saved} onChange={update} onSend={send} onBack={home} onAbout={() => (screen = { name: 'about', from: 'data' })}
-    onPrivacy={() => (screen = { name: 'privacy', from: 'data' })}
+  <Data {saved} onChange={update} onSend={send} onBack={back} onAbout={() => nav.open({ name: 'about' })}
+    onPrivacy={() => nav.open({ name: 'privacy' })}
   />
 {/if}
 

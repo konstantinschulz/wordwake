@@ -4,6 +4,7 @@
 -->
 <script lang="ts">
   import { REPORT_REASONS, type ReportReason } from '../lib/storage';
+  import { backCloses } from '../lib/screen-history';
 
   interface Props {
     word: string;
@@ -29,12 +30,22 @@
     (Object.keys(REPORT_REASONS) as ReportReason[]).filter((r) => chain || r !== 'wrong-link'),
   );
 
+  // The back button closes the sheet, not the result behind it.
+  let release = () => {};
   $effect(() => {
     dialog.showModal();
+    release = backCloses(() => dialog.close());
+    // Taken away without closing (a blocked word leaves the result): its back step goes too.
+    return () => release();
   });
+
+  function closed() {
+    release();
+    onClose();
+  }
 </script>
 
-<dialog bind:this={dialog} class="sheet" onclose={onClose} aria-label="„{word}“">
+<dialog bind:this={dialog} class="sheet" onclose={closed} aria-label="„{word}“">
   <h2>{word}</h2>
   {#if meaning?.length}
     <p class="meaning" data-testid="sheet-meaning">{meaning.join(' · ')}</p>

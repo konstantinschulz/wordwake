@@ -24,6 +24,9 @@ const SEEDED = () => {
 async function check(page: Page, name: string) {
   // Let animations end: axe measures colours as they are on screen.
   await page.waitForTimeout(450);
+  // The "+3" rising from the score fades out over 0.9 s (axe would measure it half
+  // transparent). It is decoration: the score next to it says the same, for screen readers too.
+  await expect(page.locator('.gain')).toHaveCount(0);
   const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
   const found = violations.map((v) => `${name}: ${v.id} – ${v.help}\n    ${v.nodes.map((n) => n.target.join(' ')).join('\n    ')}`);
   expect(found, found.join('\n')).toEqual([]);
@@ -59,6 +62,10 @@ for (const scheme of ['dark', 'light'] as const) {
       await page.getByRole('button', { name: 'Los geht’s' }).click();
       await expect(page.getByRole('button', { name: 'Weiß nicht' })).toBeEnabled();
       await check(page, 'Zungenspitze läuft');
+      await page.goBack();
+      await expect(page.getByTestId('ask-leave')).toBeVisible();
+      await check(page, 'Nachfrage beim Zurück');
+      await page.getByRole('button', { name: 'Weiterspielen' }).click();
       await page.getByRole('button', { name: 'Weiß nicht' }).click();
       await page.getByRole('button', { name: 'Runde beenden' }).click();
       await check(page, 'Ergebnis');
