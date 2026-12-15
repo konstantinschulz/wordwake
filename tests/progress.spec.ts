@@ -234,3 +234,59 @@ test('Datenschutz sagt, was wohin geht – Erinnerungsdienst und Impressum nur, 
   await page.getByRole('button', { name: '‹ Zurück' }).click();
   await expect(page.getByRole('heading', { name: 'Über Wordwake' })).toBeVisible();
 });
+
+test('Runden, die diese Version nicht lesen kann, legt sie beiseite, statt abzustürzen', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.addInitScript(() => {
+    if (localStorage.getItem('wordwake:v1')) return;
+    const date = new Date().toISOString();
+    const rounds = [
+      { id: 'ok', date, mode: 'letter', prompt: 'h', seconds: 30, words: [{ word: 'Haus', points: 1 }], rejected: [] },
+      // From another version of the app: a game this one does not know.
+      { id: 'future', date, mode: 'zukunft', prompt: '', seconds: 60, words: [], rejected: [] },
+      // Damaged: no words.
+      { id: 'broken', date, mode: 'tongue', prompt: '', seconds: 60 },
+    ];
+    localStorage.setItem('wordwake:v1', JSON.stringify({ version: 1, settings: { seconds: 30 }, rounds }));
+  });
+  await page.goto('./');
+  await page.getByRole('button', { name: /Verlauf, Sicherung/ }).click();
+  await expect(page.getByRole('heading', { name: 'Verlauf' })).toBeVisible();
+  await expect(page.locator('.history li')).toHaveCount(1);
+  await expect(page.getByTestId('unread-rounds')).toContainText('2 Runden aus einer anderen Version');
+
+  // Saving again (here: the colours) keeps them.
+  await page.getByRole('button', { name: 'Tag', exact: true }).click();
+  const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('wordwake:v1')!));
+  expect(stored.rounds.map((r: { id: string }) => r.id)).toEqual(['ok']);
+  expect(stored.unreadRounds.map((u: { version: number; round: { id: string } }) => [u.version, u.round.id])).toEqual([
+    [1, 'future'],
+    [1, 'broken'],
+  ]);
+  expect(errors).toEqual([]);
+});
+
+test('Daten einer neueren Version zeigt sie an, überschreibt sie aber nicht', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  const newer = JSON.stringify({
+    version: 99,
+    settings: { seconds: 60, sound: 'leise' },
+    rounds: [
+      { id: 'ok', date: new Date().toISOString(), mode: 'letter', prompt: 'h', seconds: 60, words: [{ word: 'Haus', points: 1 }] },
+    ],
+    later: { something: true },
+  });
+  await page.addInitScript((value) => {
+    if (!localStorage.getItem('wordwake:v1')) localStorage.setItem('wordwake:v1', value);
+  }, newer);
+  await page.goto('./');
+  await expect(page.getByTestId('newer-data')).toBeVisible();
+  await page.getByRole('button', { name: /Verlauf, Sicherung/ }).click();
+  await expect(page.locator('.history li')).toHaveCount(1);
+  await page.getByRole('button', { name: 'Tag', exact: true }).click();
+  await expect(page.getByTestId('newer-data')).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem('wordwake:v1'))).toBe(newer);
+  expect(errors).toEqual([]);
+});

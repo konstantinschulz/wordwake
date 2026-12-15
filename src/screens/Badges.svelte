@@ -66,7 +66,7 @@
             <span class="steps" role="img" aria-label="{item.step} von {REVIEW_DAYS.length} Wiedersehen geschafft">
               {#each REVIEW_DAYS as _, i (i)}<span class="dot" class:done={i < item.step}></span>{/each}
             </span>
-            <span class="muted">{MODES[item.mode].title} · {when(item.due)}</span>
+            <span class="muted">{MODES[item.mode]?.title ?? 'Rätsel'} · {when(item.due)}</span>
           </li>
         {/each}
       </ul>

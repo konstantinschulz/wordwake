@@ -293,6 +293,13 @@
         {/each}
       </ol>
     {/if}
+    {#if saved.unreadRounds?.length}
+      <p class="muted small" data-testid="unread-rounds">
+        {saved.unreadRounds.length === 1 ? 'Eine Runde' : `${saved.unreadRounds.length} Runden`} aus einer anderen Version
+        der App {saved.unreadRounds.length === 1 ? 'kann' : 'können'} diese Version nicht anzeigen. Sie
+        {saved.unreadRounds.length === 1 ? 'bleibt' : 'bleiben'} gespeichert und in der Sicherung.
+      </p>
+    {/if}
   </section>
 
   <section class="about muted">

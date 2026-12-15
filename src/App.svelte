@@ -42,7 +42,8 @@
     | { name: 'about' }
     | { name: 'privacy' };
 
-  let saved: SavedState = $state(load());
+  const loaded = load();
+  let saved: SavedState = $state(loaded.state);
   let screen: Screen = $state({ name: 'home' });
 
   // Screens are browser history entries: the phone's back button goes back through them.
@@ -50,10 +51,14 @@
 
   // Saving failed (storage full or blocked): a notice on every screen until it works again.
   let saveFailed = $state(false);
+  // A newer version of the app saved here: this one shows what it can, but saves nothing over it.
+  let newerData = $state(loaded.newer);
 
   function update(next: SavedState) {
     saved = next;
-    saveFailed = !save(next);
+    const result = save(next);
+    saveFailed = result === 'failed';
+    newerData = result === 'newer';
   }
 
   function play(mode: ModeId) {
@@ -137,7 +142,12 @@
   const back = () => nav.back();
 </script>
 
-{#if saveFailed}
+{#if newerData}
+  <p class="notice warn newer-data" role="alert" data-testid="newer-data">
+    Deine Daten stammen aus einer neueren Version von Wordwake. Diese Version zeigt sie an, speichert aber nichts darüber,
+    damit nichts verloren geht. Schließe die App und öffne sie neu, um die neue Version zu laden.
+  </p>
+{:else if saveFailed}
   <p class="notice warn save-failed" role="alert" data-testid="save-failed">
     Speichern hat gerade nicht geklappt – der Speicher ist voll oder gesperrt. Sichere deinen Verlauf, damit nichts verloren
     geht.
@@ -238,7 +248,8 @@
 {/if}
 
 <style>
-  .save-failed {
+  .save-failed,
+  .newer-data {
     margin: 0 0 14px;
   }
 </style>

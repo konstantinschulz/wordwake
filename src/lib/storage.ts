@@ -1,12 +1,19 @@
 // Everything the app remembers lives in one localStorage entry. Export and
 // import write and read the same object as a JSON file, as a backup in case
 // iOS clears website data.
+//
+// Versions: the state carries the version of its format (VERSION). A change
+// that an older app would misread (a field renamed, moved or given another
+// meaning) raises VERSION and adds a migration from the version before; a new
+// optional field does not, since older versions keep fields they do not know.
+// Loading and importing bring older states up to date. A state from a newer
+// version is shown as far as this version can read it, but never written over.
 
 import type { ThemeChoice } from './theme';
 import type { DailyState } from './daily';
 import type { Reviews } from './review';
 import { normalize } from './dictionary';
-import type { FoundWord, ModeId } from './modes';
+import { MODES, type FoundWord, type ModeId } from './modes';
 
 export interface Round {
   id: string;
@@ -33,8 +40,18 @@ export interface Settings {
   kidsTalk?: boolean;
 }
 
+/** The version of the saved format this app writes (see the top of this file). */
+export const VERSION = 1;
+
+/** A round put aside (see SavedState.unreadRounds), with the version of the state it came from. */
+export interface UnreadRound {
+  version: number;
+  round: unknown;
+}
+
 export interface SavedState {
-  version: 1;
+  /** The version of the format, VERSION when this app wrote it. */
+  version: number;
   settings: Settings;
   rounds: Round[];
   /**
@@ -54,6 +71,14 @@ export interface SavedState {
   daily?: Record<string, DailyState>;
   /** Missed puzzle words that come back after 1, 3 and 7 days (see review.ts). */
   review?: Reviews;
+  /**
+   * Rounds this version cannot read: of a game it does not know (saved by
+   * another version of the app) or damaged. Not shown and not counted, but
+   * kept, saved and backed up; a version that can read them takes them back
+   * into `rounds` when it loads. Migrations leave them alone: each carries
+   * the version it was written in and is migrated when it is taken back.
+   */
+  unreadRounds?: UnreadRound[];
 }
 
 export type ReportReason = 'no-word' | 'name' | 'offensive' | 'wrong-link' | 'other';
@@ -75,42 +100,171 @@ export interface Report {
   date: string;
 }
 
+// The name stays when VERSION changes: the version inside tells how to read it.
 const KEY = 'wordwake:v1';
 export const DURATIONS = [30, 60, 90, 120];
 
 function empty(): SavedState {
-  return { version: 1, settings: { seconds: 30 }, rounds: [] };
+  return { version: VERSION, settings: { seconds: 30 }, rounds: [] };
 }
 
-function isState(value: unknown): value is SavedState {
-  const v = value as SavedState;
-  return !!v && v.version === 1 && Array.isArray(v.rounds) && typeof v.settings?.seconds === 'number';
+type Data = Record<string, unknown>;
+
+/** Turns a state of one version into the next; gets a copy it may change. */
+export type Migration = (state: Data) => Data;
+
+/**
+ * migrations[n] turns a state of version n into version n + 1 (n from 1 to
+ * VERSION - 1). Once released, a migration is never changed: a mistake is
+ * fixed by the next one, since some players have already run it.
+ */
+const migrations: Record<number, Migration> = {};
+
+const isData = (value: unknown): value is Data => !!value && typeof value === 'object' && !Array.isArray(value);
+
+/** The version a stored or backed-up state says it has; undefined if it is none. */
+function versionOf(value: unknown): number | undefined {
+  const version = isData(value) ? value.version : undefined;
+  return typeof version === 'number' && Number.isInteger(version) && version >= 1 ? version : undefined;
 }
 
-export function load(): SavedState {
+/** Whether the parts every version has are there: the rounds and the round length. */
+function hasBasics(value: Data): value is Data & SavedState {
+  return Array.isArray(value.rounds) && isData(value.settings) && typeof value.settings.seconds === 'number';
+}
+
+/**
+ * Brings a stored or backed-up state of an older version up to `target`.
+ * Undefined if it is none, cannot be migrated (a step missing) or is newer.
+ * `steps` and `target` are for the tests.
+ */
+export function migrate(value: unknown, steps = migrations, target = VERSION): Data | undefined {
+  const from = versionOf(value);
+  if (from === undefined || from > target) return undefined;
+  let state = structuredClone(value) as Data;
+  for (let version = from; version < target; version++) {
+    const step = steps[version];
+    if (!step) return undefined;
+    state = { ...step(state), version: version + 1 };
+  }
+  return state;
+}
+
+/** Whether a stored round is one this version can show and count. */
+function isRound(value: unknown): value is Round {
+  const r = value as Round;
+  return (
+    !!r &&
+    typeof r === 'object' &&
+    typeof r.id === 'string' &&
+    typeof r.date === 'string' &&
+    !Number.isNaN(Date.parse(r.date)) &&
+    Object.hasOwn(MODES, r.mode) &&
+    typeof r.prompt === 'string' &&
+    typeof r.seconds === 'number' &&
+    Array.isArray(r.words) &&
+    r.words.every((w) => !!w && typeof w.word === 'string' && typeof w.points === 'number') &&
+    (r.rejected === undefined || Array.isArray(r.rejected))
+  );
+}
+
+const isUnreadRound = (value: unknown): value is UnreadRound =>
+  isData(value) && Object.keys(value).length === 2 && versionOf(value) !== undefined && 'round' in value;
+
+/** A round put aside, brought up to this version if it now can be read; undefined if not. */
+function takeBack(unread: UnreadRound): Round | undefined {
+  // Migrated as the only round of a state of its version.
+  const state = migrate({ version: unread.version, settings: { seconds: 30 }, rounds: [unread.round] });
+  const round = Array.isArray(state?.rounds) ? state.rounds[0] : undefined;
+  return isRound(round) ? round : undefined;
+}
+
+/**
+ * Puts the rounds this version cannot read aside and takes back those put
+ * aside that it now can (see SavedState.unreadRounds).
+ */
+function setAside(state: SavedState): SavedState {
+  // Put aside before this format existed (December 2026): rounds without their version.
+  const before = (state.unreadRounds ?? []).map((u) => (isUnreadRound(u) ? u : { version: 1, round: u }));
+  const fresh = state.rounds.filter((r) => !isRound(r)).map((round) => ({ version: state.version, round }));
+  if (fresh.length === 0 && before.length === 0) return state;
+  const rounds = state.rounds.filter(isRound).map((r) => ({ ...r, rejected: r.rejected ?? [] }));
+  const ids = new Set(rounds.map((r) => r.id));
+  const unread: UnreadRound[] = [];
+  for (const u of [...before, ...fresh]) {
+    const round = takeBack(u);
+    if (!round) unread.push(u);
+    else if (!ids.has(round.id)) {
+      ids.add(round.id);
+      rounds.push({ ...round, rejected: round.rejected ?? [] });
+    }
+  }
+  const next: SavedState = { ...state, rounds: rounds.sort((a, b) => a.date.localeCompare(b.date)) };
+  if (unread.length) next.unreadRounds = unread;
+  else delete next.unreadRounds;
+  return next;
+}
+
+/** A stored or backed-up state brought up to this version and checked; undefined if it cannot be read. */
+function upToDate(value: unknown): SavedState | undefined {
+  const state = migrate(value);
+  return state && hasBasics(state) ? setAside(state) : undefined;
+}
+
+/** What `load` found. */
+export interface Loaded {
+  state: SavedState;
+  /**
+   * The stored state is from a newer version of the app: `state` holds what
+   * this version can read of it, and `save` leaves the stored one alone.
+   */
+  newer: boolean;
+}
+
+/** The stored state as it is, if a newer version of the app wrote it. */
+function storedNewer(): string | undefined {
+  try {
+    const raw = localStorage.getItem(KEY);
+    if (!raw) return undefined;
+    const version = versionOf(JSON.parse(raw));
+    return version !== undefined && version > VERSION ? raw : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export function load(): Loaded {
   try {
     const raw = localStorage.getItem(KEY);
     if (raw) {
       const parsed: unknown = JSON.parse(raw);
-      if (isState(parsed)) return parsed;
+      if ((versionOf(parsed) ?? 0) > VERSION) {
+        // Read what this version can: the rounds it knows, the round length.
+        const state = isData(parsed) && hasBasics(parsed) ? setAside(parsed) : empty();
+        return { state, newer: true };
+      }
+      const state = upToDate(parsed);
+      if (state) return { state, newer: false };
     }
   } catch {
     // unreadable storage: start fresh
   }
-  return empty();
+  return { state: empty(), newer: false };
 }
 
 /**
- * Saves the state. False if the browser refused: storage full, or blocked
- * (some private modes). The app then asks for a backup instead of losing
- * progress without a word.
+ * Saves the state. 'failed' if the browser refused: storage full, or blocked
+ * (some private modes); the app then asks for a backup instead of losing
+ * progress without a word. 'newer' if a newer version of the app has saved
+ * in the meantime (or had before): its state is not written over.
  */
-export function save(state: SavedState): boolean {
+export function save(state: SavedState): 'saved' | 'failed' | 'newer' {
+  if (storedNewer()) return 'newer';
   try {
-    localStorage.setItem(KEY, JSON.stringify(state));
-    return true;
+    localStorage.setItem(KEY, JSON.stringify({ ...state, version: VERSION }));
+    return 'saved';
   } catch {
-    return false;
+    return 'failed';
   }
 }
 
@@ -190,17 +344,28 @@ export function streak(state: SavedState, now = new Date()): number {
   return count;
 }
 
+/** The backup: the state, or, if a newer version of the app saved it, the stored state as that version wrote it. */
 export function exportFile(state: SavedState): File {
   const stamp = new Date().toISOString().slice(0, 10);
-  return new File([JSON.stringify(state, null, 2)], `wordwake-${stamp}.json`, {
+  const newer = storedNewer();
+  const text = newer ? JSON.stringify(JSON.parse(newer), null, 2) : JSON.stringify({ ...state, version: VERSION }, null, 2);
+  return new File([text], `wordwake-${stamp}.json`, {
     type: 'application/json',
   });
 }
 
 /** Reads a backup and merges its rounds into `state` (no duplicates). */
 export async function importFile(file: File, state: SavedState): Promise<{ state: SavedState; added: number }> {
-  const parsed: unknown = JSON.parse(await file.text());
-  if (!isState(parsed)) throw new Error('Das ist keine Wordwake-Sicherung.');
+  let raw: unknown;
+  try {
+    raw = JSON.parse(await file.text());
+  } catch {
+    throw new Error('Das ist keine Wordwake-Sicherung.');
+  }
+  if ((versionOf(raw) ?? 0) > VERSION)
+    throw new Error('Diese Sicherung stammt aus einer neueren Version der App. Lade die App neu und versuche es dann noch einmal.');
+  const parsed = upToDate(raw);
+  if (!parsed) throw new Error('Das ist keine Wordwake-Sicherung.');
   const known = new Set(state.rounds.map((r) => r.id));
   const fresh = parsed.rounds.filter((r) => !known.has(r.id));
   const rounds = [...state.rounds, ...fresh].sort((a, b) => a.date.localeCompare(b.date));
@@ -213,5 +378,10 @@ export async function importFile(file: File, state: SavedState): Promise<{ state
   const reportKey = (r: Report) => `${r.date} ${r.word}`;
   const ownReports = new Set((state.reports ?? []).map(reportKey));
   const reports = [...(state.reports ?? []), ...(parsed.reports ?? []).filter((r) => !ownReports.has(reportKey(r)))];
-  return { state: { ...state, rounds, ownWords, blockedWords, reports, daily, review }, added: fresh.length };
+  // Rounds neither can read: kept as they are, each once.
+  const unreadKeys = new Set((state.unreadRounds ?? []).map((u) => JSON.stringify(u)));
+  const unread = [...(state.unreadRounds ?? []), ...(parsed.unreadRounds ?? []).filter((u) => !unreadKeys.has(JSON.stringify(u)))];
+  const next: SavedState = { ...state, rounds, ownWords, blockedWords, reports, daily, review };
+  if (unread.length) next.unreadRounds = unread;
+  return { state: next, added: fresh.length };
 }
