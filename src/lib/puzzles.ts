@@ -7,6 +7,8 @@ import {
   find,
   isAttested,
   linkingCount,
+  feminineForms,
+  feminineOf,
   isBaseForm,
   LINKS,
   loadLetter,
@@ -21,7 +23,7 @@ import {
 } from './dictionary';
 import { COMPOUND_POINTS, LETTER_POOL, MANUAL_POINTS, TIER_POINTS, type Source } from './modes';
 import { CHAIN_STARTS } from './chain-starts';
-import { KIDS_STARTS, ROLE_SHARE, ROLE_WORDS, THEMES, type ThemeId, type ThemeWord } from './themes';
+import { isMaleRole, KIDS_STARTS, ROLE_SHARE, ROLE_WORDS, THEMES, type ThemeId, type ThemeWord } from './themes';
 
 function randomItem<T>(items: readonly T[]): T {
   return items[Math.floor(Math.random() * items.length)];
@@ -50,18 +52,7 @@ const tongueCache = new Map<string, Promise<Entry[]>>();
  * meaning everyone. Such people come up only as role words, with "er".
  */
 export function isMasculinePerson(word: string, has: (w: string) => boolean): boolean {
-  if (!isNoun(word)) return false;
-  const lower = word.toLowerCase();
-  const stems = [lower, lower.replace(/e$/, '')];
-  // The last a, o or u takes an umlaut: Arzt -> Ärztin, Koch -> Köchin, Bauer -> Bäuerin.
-  const vowel = Math.max(lower.lastIndexOf('a'), lower.lastIndexOf('o'), lower.lastIndexOf('u'));
-  if (vowel >= 0) {
-    const umlaut = { a: 'ä', o: 'ö', u: 'ü' }[lower[vowel] as 'a'];
-    // "au" becomes "äu" (Bauer -> Bäuerin).
-    const at = lower[vowel] === 'u' && lower[vowel - 1] === 'a' ? vowel - 1 : vowel;
-    stems.push(lower.slice(0, at) + (at === vowel ? umlaut : 'ä') + lower.slice(at + 1));
-  }
-  return stems.some((st) => has(st + 'in'));
+  return isNoun(word) && feminineForms(word.toLowerCase()).some(has);
 }
 
 /**
@@ -350,7 +341,33 @@ export async function chainSuggestions(link: string, exclude: Set<string>, count
       groups.set(key, { ...group, variants: [...(group.variants ?? []), c.word] });
     }
   }
-  return [...groups.values()];
+  const out: Entry[] = [];
+  for (const group of groups.values()) out.push(await genderedSuggestion(group, link));
+  return out;
+}
+
+/**
+ * A person as a suggestion: the feminine form leads, with the masculine one
+ * after it (Gehaltsempfängerin · Gehaltsempfänger), also where only the
+ * masculine one is familiar enough to be suggested on its own. For the men's
+ * roles against the cliché the masculine form leads (Kitaerzieher · Kitaerzieherin).
+ */
+export async function genderedSuggestion(group: Entry, link: string): Promise<Entry> {
+  const words = [group.word, ...(group.variants ?? [])];
+  const base = await genderBase(group.word.toLowerCase());
+  let masculine = base ? words.find((w) => w.toLowerCase() === base) : undefined;
+  let feminine = base ? group.word : undefined;
+  if (!feminine) {
+    const { byLower } = await loadLetter(fileLetter(group.word.toLowerCase()));
+    const entry = feminineOf(group.word, byLower);
+    if (!entry || entry.hidden || !(await checkChainStep(entry.word, link)).ok) return group;
+    masculine = group.word;
+    feminine = entry.word;
+  }
+  if (!masculine) return group;
+  const others = words.filter((w) => w !== masculine && w !== feminine);
+  const [first, second] = isMaleRole(masculine.toLowerCase()) ? [masculine, feminine] : [feminine, masculine];
+  return { ...group, word: first, variants: [second, ...others] };
 }
 
 /**
@@ -758,6 +775,10 @@ async function typedHead(lower: string, front: string, head: string): Promise<En
 function firstIsLink(first: string, link: string): boolean {
   const lower = first.toLowerCase();
   if (lower === link) return true;
+  // A nominalised adjective: Wiktionary names it in the strong form (der Kranke:
+  // "Kranker"), the chain has the weak one: Kranken|pfleger after "Kranke"
+  // (Kranker|Pfleger), Alten|pfleger after "Alte".
+  if (link.endsWith('e') && lower === link + 'r') return true;
   // A verb by its stem: Spiel|platz (spielen) after "Spiel", Deck|mantel
   // (decken) after "Decke" as Deck|farbe, Sprach|test; not Baller|mann (ballern) after "Ball".
   if (first[0] === first[0].toUpperCase()) return false;

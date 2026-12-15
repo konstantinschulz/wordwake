@@ -326,6 +326,16 @@ export const ROLE_WORDS: ThemeWord[] = [
   { word: 'Florist', hint: 'Er bindet Blumensträuße' },
 ];
 
+/**
+ * Endings of the men's roles in ROLE_WORDS, compounds included (Kinderkrankenpfleger,
+ * Kitaerzieher): where the app shows a word in both forms, the masculine one leads
+ * for these, against the cliché; for every other person word the feminine one does.
+ */
+export const MALE_ROLE_ENDINGS = ['erzieher', 'pfleger', 'hausmann', 'grundschullehrer', 'babysitter', 'florist'];
+
+/** A men's role against the cliché: Erzieher, Altenpfleger, Kitaerzieher. */
+export const isMaleRole = (lower: string) => MALE_ROLE_ENDINGS.some((end) => lower.endsWith(end));
+
 /** Share of Zungenspitze puzzles taken from ROLE_WORDS. */
 export const ROLE_SHARE = 0.2;
 

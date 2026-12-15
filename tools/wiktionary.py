@@ -39,7 +39,7 @@ import unicodedata
 from pathlib import Path
 
 # Bump when the extraction below changes, to rebuild the cache.
-FORMAT = 19
+FORMAT = 20
 
 LINK = re.compile(r"\[\[([^\]|#]+)(?:\|[^\]]*)?\]\]")
 COMPOUND = re.compile(r"[Kk]ompositum|zusammengesetzt|Zusammensetzung")
@@ -74,6 +74,8 @@ TERMS = {
     "ableitung", "adjektiv", "adverb", "bestimmungswort", "derivatem", "gebundenes lexem", "grundwort", "konfix", "lexem", "verbstamm", "determinativkompositum", "fugenelement",
     "gleitlaut", "kompositum", "kurzwort", "nomen", "numerale", "partizip", "präfix",
     "präposition", "stamm", "subst.", "substantiv", "suffix", "verb", "wortstamm", "zusammensetzung",
+    # "aus dem substantivierten Adjektiv krank" (Krankenhaus), "gebundenes lexikalisches Morphem".
+    "substantiviert", "substantivierung", "gebundenes lexikalisches morphem", "morphem",
 }
 NOUN_SECTION = "=== {{Wortart|Substantiv|Deutsch}}"
 NAME = re.compile(r"\{\{Wortart\|(Nachname|Vorname)\|Deutsch\}\}")
@@ -90,6 +92,9 @@ LABELS = re.compile(r"''([^']*)''|\{\{([^}]*)\}\}")
 
 def _is_term(link: str) -> bool:
     lower = link.lower()
+    # A page of another namespace: [[Hilfe:Gebundenes Lexem]].
+    if ":" in lower:
+        return True
     return lower in TERMS or re.sub(r"(en|e|es|s|n)$", "", lower) in TERMS
 
 

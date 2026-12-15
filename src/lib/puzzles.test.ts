@@ -1,9 +1,10 @@
 import { readFile } from 'node:fs/promises';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { find, loadLetter, lookup, structure, suggestions } from './dictionary';
+import { feminineOf, fileLetter, find, loadLetter, lookup, structure, suggestions } from './dictionary';
 import {
   chainSuggestions,
   checkChainStep,
+  genderedSuggestion,
   checkKidsStep,
   checkTongueGuess,
   continuesWell,
@@ -15,7 +16,7 @@ import {
   checkDailyGuess,
 } from './puzzles';
 import { inventedPraise, kidsLevel, KIDS_LEVELS } from './rewards';
-import { KIDS_STARTS, ROLE_WORDS, THEMES } from './themes';
+import { isMaleRole, KIDS_STARTS, ROLE_WORDS, THEMES } from './themes';
 
 beforeAll(() => {
   // The app fetches ./words/<letter>.json; here they come straight from disk.
@@ -388,6 +389,83 @@ describe('Sperrliste', () => {
         for (const e of await suggestions(prefix, new Set())) expect(e.hidden, e.word).toBeUndefined();
       }
     }
+  });
+});
+
+describe('Personen in Vorschlägen', () => {
+  const masculineAlone = async (word: string) => {
+    const { byLower } = await loadLetter(fileLetter(word.toLowerCase()));
+    return !isMaleRole(word.toLowerCase()) && feminineOf(word, byLower) !== undefined;
+  };
+
+  it('Wortkette: die weibliche Form vorn, auch wenn nur die männliche geläufig ist', async () => {
+    const list = await chainSuggestions('Gehalt', new Set(), 40);
+    const group = list.find((e) => [e.word, ...(e.variants ?? [])].includes('Gehaltsempfänger'));
+    expect(group?.word).toBe('Gehaltsempfängerin');
+    expect(group?.variants?.[0]).toBe('Gehaltsempfänger');
+    for (const link of ['Gehalt', 'Staat', 'Haus', 'Bau', 'Kinder', 'Schul', 'Fußball']) {
+      for (const e of await chainSuggestions(link, new Set(), 20)) expect(await masculineAlone(e.word), e.word).toBe(false);
+    }
+  });
+
+  it('bei Rollen gegen das Klischee die männliche Form vorn', async () => {
+    expect(await genderedSuggestion({ word: 'Tierpfleger', tier: 3 }, 'Tier')).toMatchObject({
+      word: 'Tierpfleger',
+      variants: ['Tierpflegerin'],
+    });
+    // Both forms familiar: the pair from the chain, reordered.
+    expect(
+      await genderedSuggestion({ word: 'Grundschullehrerin', tier: 3, variants: ['Grundschullehrer'] }, 'Grundschule'),
+    ).toMatchObject({ word: 'Grundschullehrer', variants: ['Grundschullehrerin'] });
+    expect(await genderedSuggestion({ word: 'Gehaltsempfänger', tier: 4 }, 'Gehalt')).toMatchObject({
+      word: 'Gehaltsempfängerin',
+      variants: ['Gehaltsempfänger'],
+    });
+    // No person: unchanged.
+    expect(await genderedSuggestion({ word: 'Hausdach', tier: 3 }, 'Haus')).toEqual({ word: 'Hausdach', tier: 3 });
+    // Wieder wach? after "Erz": Erzieher may come in the masculine form.
+    const seen = new Set<string>();
+    for (let i = 0; i < 40; i++) for (const e of await suggestions('erz', new Set())) seen.add(e.word);
+    expect(seen).toContain('Erzieher');
+  });
+
+  it('Wieder wach?: Personen in der weiblichen Form, Geräte bleiben Geräte', async () => {
+    for (let i = 0; i < 20; i++) {
+      for (const prefix of ['foto', 'leh', 'f', 'k', 'b', 'arb']) {
+        for (const e of await suggestions(prefix, new Set())) expect(await masculineAlone(e.word), e.word).toBe(false);
+      }
+    }
+    // The rare exception: the feminine form's umlaut falls into the beginning
+    // (Zahnärztin after "Zahna"): the masculine form alone rather than none.
+    const afterZahna = new Set<string>();
+    for (let i = 0; i < 30; i++) for (const e of await suggestions('zahna', new Set())) afterZahna.add(e.word);
+    expect(afterZahna).toContain('Zahnarzt');
+    // But where the feminine form fits, it alone (after "Zahn" and "Z").
+    for (const prefix of ['zahn', 'z']) {
+      const seen = new Set<string>();
+      for (let i = 0; i < 100; i++) for (const e of await suggestions(prefix, new Set())) seen.add(e.word);
+      expect(seen, prefix).not.toContain('Zahnarzt');
+    }
+    // Only the word's own feminine form counts, not that of its last part (Druckerin, Trägerin).
+    const { byLower } = await loadLetter('l');
+    expect(feminineOf('Laserdrucker', byLower)).toBeUndefined();
+    expect(feminineOf('Fotograf', (await loadLetter('f')).byLower)?.word).toBe('Fotografin');
+    expect(isMaleRole('kitaerzieher')).toBe(true);
+    expect(isMaleRole('lehrer')).toBe(false);
+  });
+});
+
+describe('Kettenglieder aus substantivierten Adjektiven', () => {
+  // Wiktionary names them in the strong form (der Kranke: "Kranker|Pfleger").
+  it.each([
+    ['Kranke', 'Krankenpfleger', 'Pfleger'],
+    ['Kranke', 'Krankenpflegerin', 'Pflegerin'],
+    ['Kranke', 'Krankenhaus', 'Haus'],
+    ['Kranke', 'Krankenversicherung', 'Versicherung'],
+    ['Alte', 'Altenpfleger', 'Pfleger'],
+    ['Alte', 'Altenheim', 'Heim'],
+  ])('nach „%s“ zählt %s und geht mit %s weiter', async (link, word, next) => {
+    expect(await checkChainStep(word, link)).toMatchObject({ ok: true, next });
   });
 });
 

@@ -2,6 +2,8 @@
 // (built by tools/build_words.py). Each entry has a rarity tier:
 // 1 = everyday, 2 = common, 3 = uncommon, 4 = rare or not in the frequency list.
 
+import { isMaleRole } from './themes';
+
 export type Tier = 1 | 2 | 3 | 4;
 
 export interface Entry {
@@ -343,19 +345,66 @@ export async function suggestions(prefix: string, exclude: Set<string>, count = 
   const { entries, byLower } = await loadLetter(fileLetter(prefix));
   const matches = (lower: string) =>
     prefix.length === 1 ? fileLetter(lower) === prefix : lower.startsWith(prefix);
-  const preferred: Entry[] = [];
-  const rest: Entry[] = [];
+  const preferred = new Map<string, Entry>();
+  const rest = new Map<string, Entry>();
   for (const e of entries) {
     // Not marked ones: rare, old or regional (Rodel); they still count when typed.
     if ((e.tier !== 2 && e.tier !== 3) || e.hidden || e.rare) continue;
     const lower = e.word.toLowerCase();
     if (lower.length < 4 || !matches(lower) || exclude.has(lower)) continue;
-    (isBaseForm(e.word, byLower) ? preferred : rest).push(e);
+    // People in the feminine form (Fotografin, not Fotograf, which reads as
+    // meaning everyone), except the men's roles against the cliché (Erzieher).
+    // A rare exception: where the umlaut of the feminine form falls into the
+    // word beginning, it no longer fits (Arzt -> Ärztin after "Ar", Koch ->
+    // Köchin after "Ko"), and the masculine one comes alone rather than none.
+    let pick = e;
+    const feminine = isMaleRole(lower) ? undefined : feminineOf(e.word, byLower);
+    if (feminine) {
+      const f = feminine.word.toLowerCase();
+      if (feminine.hidden || feminine.rare || exclude.has(f)) continue;
+      if (matches(f)) pick = feminine;
+      else if (!matches(foldUmlauts(f))) continue;
+    }
+    (isBaseForm(e.word, byLower) ? preferred : rest).set(pick.word, pick);
   }
-  const picked = sample(preferred, count);
-  if (picked.length < count) picked.push(...sample(rest, count - picked.length));
+  for (const word of preferred.keys()) rest.delete(word);
+  const picked = sample([...preferred.values()], count);
+  if (picked.length < count) picked.push(...sample([...rest.values()], count - picked.length));
   return picked.sort((a, b) => a.word.localeCompare(b.word, 'de'));
 }
+
+/**
+ * The feminine forms a masculine person noun may have: Fotograf -> fotografin,
+ * Kollege -> kollegin, Arzt -> ärztin (the last a, o or u takes an umlaut),
+ * Bauer -> bäuerin.
+ */
+export function feminineForms(lower: string): string[] {
+  const stems = [lower, lower.replace(/e$/, '')];
+  const vowel = Math.max(lower.lastIndexOf('a'), lower.lastIndexOf('o'), lower.lastIndexOf('u'));
+  if (vowel >= 0) {
+    const umlaut = { a: 'ä', o: 'ö', u: 'ü' }[lower[vowel] as 'a'];
+    // "au" becomes "äu" (Bauer -> Bäuerin).
+    const at = lower[vowel] === 'u' && lower[vowel - 1] === 'a' ? vowel - 1 : vowel;
+    stems.push(lower.slice(0, at) + (at === vowel ? umlaut : 'ä') + lower.slice(at + 1));
+  }
+  return [...new Set(stems)].map((stem) => stem + 'in');
+}
+
+/**
+ * The feminine form the word list has for a masculine person noun: Fotograf ->
+ * Fotografin, Gehaltsempfänger -> Gehaltsempfängerin. Only the word's own form
+ * counts, not that of its last part: Laserdrucker is no person, though Druckerin is.
+ */
+export function feminineOf(word: string, byLower: Map<string, Entry>): Entry | undefined {
+  if (word[0] === word[0].toLowerCase() || word.endsWith('in')) return undefined;
+  for (const form of feminineForms(word.toLowerCase())) {
+    const e = byLower.get(form);
+    if (e && e.word[0] !== e.word[0].toLowerCase()) return e;
+  }
+  return undefined;
+}
+
+const foldUmlauts = (w: string) => w.replace(/ä/g, 'a').replace(/ö/g, 'o').replace(/ü/g, 'u');
 
 const NOUN_ENDINGS = ['s', 'es', 'n', 'en', 'e', 'er', 'ern', 'nen'];
 
