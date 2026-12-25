@@ -650,11 +650,15 @@
 
   .actions {
     margin-top: auto;
-    display: grid;
-    grid-template-columns: 2fr minmax(0, 1fr);
+    /* Each button as wide as its label, the spare room shared equally. */
+    display: flex;
     gap: 10px;
     position: sticky;
     bottom: max(env(safe-area-inset-bottom), 12px);
+  }
+
+  .actions .btn {
+    flex: 1 1 auto;
   }
 
   /* The words scroll under the buttons: frosted, so the buttons stay clear. */

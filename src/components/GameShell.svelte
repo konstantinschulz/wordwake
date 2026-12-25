@@ -471,15 +471,22 @@
     font-size: 1.25rem;
   }
 
-  /* One fixed-height line, so new feedback never moves the input. */
+  /*
+   * Room for two lines, so most feedback never moves the input. Explanations
+   * of a rejected word are important: they wrap instead of being cut off,
+   * and the rare longer one may take a third line.
+   */
   .feedback {
     flex: none;
-    height: 1.5em;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: calc(2 * 1.3em);
     font-size: 0.95rem;
+    line-height: 1.3;
     text-align: center;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    text-wrap: balance;
+    overflow-wrap: anywhere;
   }
 
   .feedback span {
